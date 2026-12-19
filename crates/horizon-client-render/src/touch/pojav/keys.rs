@@ -8,9 +8,9 @@
 //!
 //! This module is the single translation table between the two. Every token
 //! emitted here is validated against the Horizon key tables (and
-//! `CustomButton::valid_token`), except the two Pojav-only action tokens
-//! `action:pojav.keyboard` and `action:pojav.toggle_controls`, which the touch
-//! layer handles itself.
+//! `CustomButton::valid_token`), except the Pojav-only action tokens
+//! `action:pojav.keyboard`, `action:pojav.toggle_controls` and
+//! `action:pojav.app_menu`, which the touch layer handles itself.
 //!
 //! Keys with no equivalent Horizon token:
 //! * GLFW_KEY_WORLD_2 (162): Horizon has `key.keyboard.world.1` (IntlBackslash)
@@ -24,6 +24,7 @@
 
 pub const KEYBOARD_TOKEN: &str = "action:pojav.keyboard";
 pub const TOGGLE_CONTROLS_TOKEN: &str = "action:pojav.toggle_controls";
+pub const APP_MENU_TOKEN: &str = "action:pojav.app_menu";
 
 pub const UNKNOWN_TOKEN: &str = "key.keyboard.unknown";
 
@@ -38,7 +39,7 @@ pub fn special_token(code: i32) -> Option<&'static str> {
         -6 => "key.mouse.middle",
         -7 => "mouse.scroll.up",
         -8 => "mouse.scroll.down",
-        -9 => "key.keyboard.escape",
+        -9 => APP_MENU_TOKEN,
         _ => return None,
     })
 }
@@ -192,9 +193,8 @@ pub fn glfw_to_token(code: i32) -> String {
 
 /// Inverse: Horizon token -> Pojav keycode (special -1..-9 or GLFW code).
 ///
-/// `key.keyboard.unknown` returns `None` (the caller writes 0). Note that the
-/// escape token maps to the special MENU code -9 on export, matching Pojav's
-/// `SPECIALBTN_MENU`; on import both -9 and GLFW 256 produce the escape token.
+/// `key.keyboard.unknown` returns `None` (the caller writes 0). GLFW Escape
+/// (256) and Pojav's separate app-menu special (-9) are distinct inputs.
 pub fn token_to_glfw(token: &str) -> Option<i32> {
     match token {
         KEYBOARD_TOKEN => return Some(-1),
@@ -205,7 +205,8 @@ pub fn token_to_glfw(token: &str) -> Option<i32> {
         "key.mouse.middle" => return Some(-6),
         "mouse.scroll.up" => return Some(-7),
         "mouse.scroll.down" => return Some(-8),
-        "key.keyboard.escape" => return Some(-9),
+        APP_MENU_TOKEN => return Some(-9),
+        "key.keyboard.escape" => return Some(256),
         UNKNOWN_TOKEN | "" => return None,
         _ => {}
     }
@@ -257,16 +258,14 @@ mod tests {
             (-6, "key.mouse.middle"),
             (-7, "mouse.scroll.up"),
             (-8, "mouse.scroll.down"),
-            (-9, "key.keyboard.escape"),
+            (-9, APP_MENU_TOKEN),
         ];
         for (code, token) in expected {
             assert_eq!(special_token(code), Some(token));
             assert_eq!(glfw_to_token(code), token);
             assert_eq!(token_to_glfw(token), Some(code));
             assert!(!token.is_empty());
-            if token != KEYBOARD_TOKEN && token != TOGGLE_CONTROLS_TOKEN {
-                assert!(CustomButton::valid_token(token), "{token} invalid");
-            }
+            assert!(CustomButton::valid_token(token) || token == APP_MENU_TOKEN, "{token} invalid");
         }
         assert_eq!(special_token(0), None);
         assert_eq!(special_token(-10), None);
@@ -371,14 +370,8 @@ mod tests {
             assert_eq!(glfw_to_token(code), token, "forward map for {code}");
             assert!(CustomButton::valid_token(token), "invalid token {token} for {code}");
             let back = token_to_glfw(token).expect("mapped token must have inverse");
-            if code == 256 {
-                // Escape is imported from GLFW 256 but exported as special MENU -9.
-                assert_eq!(back, -9);
-                assert_eq!(glfw_to_token(back), "key.keyboard.escape");
-            } else {
-                assert_eq!(back, code, "round trip for {code} ({token})");
-                assert_eq!(glfw_to_token(back), token);
-            }
+            assert_eq!(back, code, "round trip for {code} ({token})");
+            assert_eq!(glfw_to_token(back), token);
         }
         for code in -9..=-1 {
             let token = glfw_to_token(code);

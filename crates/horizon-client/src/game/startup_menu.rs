@@ -1047,13 +1047,25 @@ impl Loading {
     ) {
         if token == "action:pojav.keyboard" {
             if pressed {
-                crate::platform::show("");
+                if crate::platform::active() {
+                    crate::platform::hide();
+                } else {
+                    crate::platform::show("");
+                }
             }
             return;
         }
         if token == "action:pojav.toggle_controls" {
             if pressed {
                 self.menu.controls.controls_hidden = !self.menu.controls.controls_hidden;
+            }
+            return;
+        }
+        if token == "action:pojav.app_menu" {
+            if pressed {
+                self.menu.touch.goy_mode = self.menu.controls.settings.control_style
+                    == horizon_client::touch::ControlStyle::GoyControl;
+                self.menu.touch.floating_menu = true;
             }
             return;
         }
@@ -1935,7 +1947,8 @@ impl Loading {
             if !touch_controls_hidden
                 && (self.menu.controls.owns_pointer(touch.id)
                     || (touch.phase == TouchPhase::Started
-                        && self.menu.controls.custom_at(norm_p).is_some()))
+                        && (self.menu.controls.custom_at(norm_p).is_some()
+                            || self.menu.controls.pojav_joystick_at(norm_p).is_some())))
                 && self.menu.controls.menu_update(
                     touch.id,
                     norm_p,
@@ -1947,7 +1960,11 @@ impl Loading {
                     self.startup_dispatch_custom_token(event_loop, &tok, pressed);
                 }
                 if self.menu.controls.take_keyboard_request() {
-                    crate::platform::show("");
+                    if crate::platform::active() {
+                        crate::platform::hide();
+                    } else {
+                        crate::platform::show("");
+                    }
                 }
                 if std::mem::take(&mut self.menu.controls.clicked) {
                     self.menu.click_sound(self.settings.volumes);

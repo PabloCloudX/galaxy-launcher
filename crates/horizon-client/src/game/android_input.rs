@@ -242,13 +242,25 @@ impl Game<'_> {
         self.pad.in_use = true;
         if name == "action:pojav.keyboard" {
             if down {
-                self.android_show_keyboard();
+                if crate::platform::active() {
+                    crate::platform::hide();
+                } else {
+                    self.android_show_keyboard();
+                }
             }
             return;
         }
         if name == "action:pojav.toggle_controls" {
             if down {
                 self.pad.touch.controls_hidden = !self.pad.touch.controls_hidden;
+            }
+            return;
+        }
+        if name == "action:pojav.app_menu" {
+            if down {
+                self.pad.touch_ui.goy_mode = self.pad.touch.settings.control_style
+                    == horizon_client::touch::ControlStyle::GoyControl;
+                self.pad.touch_ui.floating_menu = true;
             }
             return;
         }

@@ -1158,6 +1158,7 @@ const MOUSE_AND_ACTION_ITEMS: &[(&str, &str)] = &[
     ("Action: Advancements (L)", "action:key.advancements"),
     ("Action: Keyboard", "action:pojav.keyboard"),
     ("Action: Toggle Controls", "action:pojav.toggle_controls"),
+    ("Action: App Menu", "action:pojav.app_menu"),
 ];
 
 fn draw_input_picker_modal(
@@ -1440,6 +1441,248 @@ fn draw_input_picker_modal(
 
 /// Renders the live GoyControl HUD (Analog Joystick + Static Buttons) in-game and in menus
 /// using the exact same `Ui::mobile` TrueType & rounded-shape pipeline as `draw_hud_editor`.
+
+fn pojav_screen_h_dp(tc: &crate::touch::TouchControls) -> f32 {
+    tc.settings
+        .pojav_layout
+        .as_ref()
+        .map(|m| m.screen_height_dp)
+        .filter(|v| v.is_finite() && *v > 0.0)
+        .or_else(|| {
+            tc.settings
+                .pojav_joysticks
+                .first()
+                .map(|j| j.screen_height_dp)
+                .filter(|v| v.is_finite() && *v > 0.0)
+        })
+        .unwrap_or(0.0)
+}
+
+/// Convert physical Android dp to `Ui` dp (Pojav lengths are physical dp/sp/px).
+fn pojav_ui_scale(ui: &crate::ui_theme::Ui, screen_h_dp: f32) -> f32 {
+    if let Some(dpi) = crate::ui_theme::android_dpi() {
+        dpi / ui.density
+    } else if screen_h_dp.is_finite() && screen_h_dp > 0.0 {
+        ui.h / screen_h_dp
+    } else {
+        1.0
+    }
+}
+
+fn wrap_pojav_label(
+    ui: &crate::ui_theme::Ui,
+    face: crate::ui_theme::Face,
+    size: f32,
+    text: &str,
+    max_w: f32,
+) -> Vec<String> {
+    let mut lines = Vec::new();
+    if max_w <= 0.0 {
+        lines.extend(text.split('\n').map(str::to_owned));
+        return lines;
+    }
+    for raw_line in text.split('\n') {
+        if raw_line.is_empty() {
+            lines.push(String::new());
+            continue;
+        }
+        let mut current = String::new();
+        for word in raw_line.split(' ') {
+            let candidate = if current.is_empty() {
+                word.to_owned()
+            } else {
+                format!("{current} {word}")
+            };
+            if ui.measure(face, size, &candidate) <= max_w {
+                current = candidate;
+                continue;
+            }
+            if !current.is_empty() {
+                lines.push(std::mem::take(&mut current));
+            }
+            if ui.measure(face, size, word) <= max_w {
+                current = word.to_owned();
+            } else {
+                let mut chunk = String::new();
+                for ch in word.chars() {
+                    let mut test = chunk.clone();
+                    test.push(ch);
+                    if !chunk.is_empty() && ui.measure(face, size, &test) > max_w {
+                        lines.push(std::mem::take(&mut chunk));
+                    }
+                    chunk.push(ch);
+                }
+                current = chunk;
+            }
+        }
+        lines.push(current);
+    }
+    lines
+}
+
+/// Draws a PojavControl `ControlButton`: GradientDrawable background/stroke,
+/// uppercase white 14sp centred text, then the pressed/toggle overlay on top
+/// (matching `ControlButton.onDraw`'s `super.onDraw(canvas)` then drawRoundRect).
+#[allow(clippy::too_many_arguments)]
+fn draw_pojav_button(
+    ui: &mut crate::ui_theme::Ui,
+    rect: [f32; 4],
+    p: &crate::touch::Placement,
+    label: &str,
+    held: bool,
+    toggled: bool,
+    alpha: f32,
+    screen_h_dp: f32,
+) {
+    use crate::ui_theme::{Face, color};
+    let [rx, ry, rw, rh] = rect;
+    if rw <= 0.0 || rh <= 0.0 {
+        return;
+    }
+    let ui_scale = pojav_ui_scale(ui, screen_h_dp);
+    let phys_density = ui_scale * ui.density;
+    let min_dim = rw.min(rh);
+    let corner_pct = if p.pojav.corner_percent.is_finite() {
+        p.pojav.corner_percent.clamp(0.0, 100.0)
+    } else {
+        0.0
+    };
+    let radius = (min_dim * 0.5 * (corner_pct / 100.0)).clamp(0.0, min_dim * 0.5);
+
+    // GradientDrawable fill.
+    let fill = color::with_alpha(p.button_color, alpha);
+    if (fill >> 24) != 0 {
+        ui.rounded(rx, ry, rw, rh, radius, fill);
+    }
+    // GradientDrawable stroke: int(dpToPx(strokeWidth * layoutScale / 100)).
+    if p.stroke_size > 0.0 && p.stroke_color != 0 {
+        let stroke_px = (p.stroke_size * phys_density).trunc();
+        if stroke_px > 0.0 {
+            let stroke = color::with_alpha(p.stroke_color, alpha);
+            if (stroke >> 24) != 0 {
+                ui.stroke_rounded(rx, ry, rw, rh, radius, stroke_px / ui.density, stroke);
+            }
+        }
+    }
+
+    // TextView: setAllCaps(true), white, 14sp, padding 4px, gravity CENTER.
+    let pad = 4.0 / ui.density;
+    if !label.is_empty() {
+        let upper = label.to_uppercase();
+        let text_size = 14.0 * ui_scale;
+        let line_h = (text_size * 1.2).max(1.0);
+        let inner = [
+            rx + pad,
+            ry + pad,
+            (rw - pad * 2.0).max(0.0),
+            (rh - pad * 2.0).max(0.0),
+        ];
+        let lines = wrap_pojav_label(ui, Face::Regular, text_size, &upper, inner[2]);
+        let total_h = lines.len() as f32 * line_h;
+        let start_y = inner[1] + (inner[3] - total_h) * 0.5;
+        let text_color = color::with_alpha(0xFFFF_FFFF, alpha);
+        ui.clipped([rx, ry, rw, rh], |ui| {
+            for (i, line) in lines.iter().enumerate() {
+                if line.is_empty() {
+                    continue;
+                }
+                let lw = ui.measure(Face::Regular, text_size, line);
+                ui.text_line_plain(
+                    Face::Regular,
+                    text_size,
+                    line_h,
+                    inner[0] + (inner[2] - lw) * 0.5,
+                    start_y + i as f32 * line_h,
+                    text_color,
+                    line,
+                );
+            }
+        });
+    }
+
+    // Overlay is drawn after the text (on top of it), like Canvas.drawRoundRect
+    // after super.onDraw.
+    let overlay = if p.toggleable {
+        toggled.then_some(0x8080_CBC4u32)
+    } else {
+        held.then_some(0x3CFF_FFFFu32)
+    };
+    if let Some(base) = overlay {
+        let col = color::with_alpha(base, alpha);
+        if (col >> 24) != 0 {
+            ui.rounded(rx, ry, rw, rh, radius, col);
+        }
+    }
+}
+
+/// Draws a PojavControl `ControlJoystick` (Mathias-Boulay virtual-joystick 1.14):
+/// circle background/border, black knob, centred per `fixedCenter`/forward lock.
+fn draw_pojav_joystick(
+    ui: &mut crate::ui_theme::Ui,
+    tc: &crate::touch::TouchControls,
+    index: usize,
+    hud_scale: f32,
+) {
+    use crate::ui_theme::color;
+    let Some(p) = tc.pojav_joystick_placement(index) else {
+        return;
+    };
+    let [nx, ny, nw, nh] = p.rect(tc.aspect());
+    let [rx, ry, rw, rh] = [nx * ui.w, ny * ui.h, nw * ui.w, nh * ui.h];
+    let side = rw.min(rh);
+    if side <= 0.0 {
+        return;
+    }
+    let alpha = (p.opacity.clamp(0.0, 1.0) * hud_scale).clamp(0.0, 1.0);
+    if alpha <= 0.001 {
+        return;
+    }
+    let screen_h_dp = tc.pojav_joystick_screen_h(index);
+    let ui_scale = pojav_ui_scale(ui, screen_h_dp);
+    let phys_density = ui_scale * ui.density;
+    let cx = rx + side * 0.5;
+    let cy = ry + side * 0.5;
+    let border_r = side * 0.5 * 0.75;
+    let stroke_px = if p.stroke_size > 0.0 && p.stroke_color != 0 {
+        (p.stroke_size * phys_density).trunc().max(0.0)
+    } else {
+        0.0
+    };
+    let stroke_ui = stroke_px / ui.density;
+    let bg_r = (border_r - stroke_ui * 0.5).max(0.0);
+    if bg_r > 0.0 {
+        let bg = color::with_alpha(p.button_color, alpha);
+        if (bg >> 24) != 0 {
+            ui.rounded(cx - bg_r, cy - bg_r, bg_r * 2.0, bg_r * 2.0, bg_r, bg);
+        }
+    }
+    if stroke_ui > 0.0 {
+        // setBorderColor forces alpha 255 for any non-transparent colour.
+        let opaque = (p.stroke_color & 0x00FF_FFFF) | 0xFF00_0000;
+        let border = color::with_alpha(opaque, alpha);
+        if (border >> 24) != 0 {
+            let outer = border_r + stroke_ui * 0.5;
+            ui.stroke_rounded(
+                cx - outer,
+                cy - outer,
+                outer * 2.0,
+                outer * 2.0,
+                outer,
+                stroke_ui,
+                border,
+            );
+        }
+    }
+    let (kx, ky, _locked) = tc.pojav_joystick_knob(index);
+    let knob_r = side * 0.5 * 0.25;
+    if knob_r > 0.0 {
+        let knob = color::with_alpha(0xFF00_0000, alpha);
+        let kx = cx + kx * side;
+        let ky = cy + ky * side;
+        ui.rounded(kx - knob_r, ky - knob_r, knob_r * 2.0, knob_r * 2.0, knob_r, knob);
+    }
+}
+
 pub fn draw_goy_hud(
     tc: &crate::touch::TouchControls,
     b: &mut HudBatch,
@@ -1471,7 +1714,8 @@ pub fn draw_goy_hud(
         || (0..tc.settings.custom_buttons.len()).any(|i| {
             tc.custom_visible_for_state(i, in_menu)
                 && (is_goy_system || tc.custom_placement(i).use_goy_style)
-        });
+        })
+        || (controls_shown && !tc.settings.pojav_joysticks.is_empty());
     if !has_goy_move && !has_goy_builtin && !has_goy_custom {
         return;
     }
@@ -1560,7 +1804,27 @@ pub fn draw_goy_hud(
         draw_button_icon_and_label(&mut ui, [rx, ry, rw, rh], p.icon_id, lbl, fg_col);
     }
 
+    // 1c. PojavControl joysticks are added before buttons/drawers in Pojav, so they
+    // render underneath the imported buttons.
+    if controls_shown {
+        for i in 0..tc.settings.pojav_joysticks.len() {
+            let Some(p) = tc.pojav_joystick_placement(i) else {
+                continue;
+            };
+            let visible = if in_menu {
+                p.visible_in_menu
+            } else {
+                p.visible_in_game
+            };
+            if !visible {
+                continue;
+            }
+            draw_pojav_joystick(&mut ui, tc, i, hud_scale);
+        }
+    }
+
     // 2. Custom GoyControl Static Buttons (0-100% opacity + press scale micro-interaction)
+    let pojav_screen_h = pojav_screen_h_dp(tc);
     for (i, custom) in tc.settings.custom_buttons.iter().enumerate() {
         if !tc.custom_visible_for_state(i, in_menu) {
             continue;
@@ -1573,6 +1837,26 @@ pub fn draw_goy_hud(
         let [rx, ry, rw, rh] = [nx * w, ny * h, nw * w, nh * h];
         let alpha = (p.opacity.clamp(0.0, 1.0) * hud_scale).clamp(0.0, 1.0);
         if alpha <= 0.001 {
+            continue;
+        }
+        if p.pojav.enabled {
+            let label = if custom.custom_label.is_empty() {
+                custom.label()
+            } else {
+                custom.custom_label.clone()
+            };
+            let held = tc.pojav_button_pressed(i) && !p.toggleable;
+            let toggled = tc.custom_button_toggled(i) && p.toggleable;
+            draw_pojav_button(
+                &mut ui,
+                [rx, ry, rw, rh],
+                &p,
+                &label,
+                held,
+                toggled,
+                alpha,
+                pojav_screen_h,
+            );
             continue;
         }
         let label = custom.label();
@@ -4159,10 +4443,6 @@ fn push_undo_snapshot(ed: &mut crate::touch::Editor, current: &crate::touch::Set
 }
 
 fn duplicate_selected_editor_button(ed: &mut crate::touch::Editor, tc: &mut crate::touch::TouchControls) {
-    if tc.settings.custom_buttons.len() >= 32 {
-        ed.status_msg = Some("Maximum of 32 custom buttons reached.".into());
-        return;
-    }
     if let Some(idx) = ed.selected_custom {
         if let Some(src) = tc.settings.custom_buttons.get(idx).cloned() {
             push_undo_snapshot(ed, &tc.settings);
@@ -4827,6 +5107,11 @@ pub fn draw_hud_editor(
         }
     }
 
+    // 3b. PojavControl joysticks (under the imported buttons, like Pojav's view order).
+    for i in 0..tc.settings.pojav_joysticks.len() {
+        draw_pojav_joystick(&mut ui, tc, i, 1.0);
+    }
+
     // 4. Draw Custom Buttons in BOTH MCPE and GoyControl modes!
     for (i, custom) in tc.settings.custom_buttons.iter().enumerate() {
         let p = tc.custom_placement(i);
@@ -4836,7 +5121,18 @@ pub fn draw_hud_editor(
         let alpha = p.opacity.clamp(0.0, 1.0);
         let label = custom.label();
 
-        if tc.settings.control_style == ControlStyle::GoyControl {
+        if p.pojav.enabled {
+            draw_pojav_button(
+                &mut ui,
+                [rx, ry, rw, rh],
+                &p,
+                &label,
+                false,
+                false,
+                alpha,
+                pojav_screen_h_dp(tc),
+            );
+        } else if tc.settings.control_style == ControlStyle::GoyControl {
             let fill_c = color::with_alpha(p.button_color, alpha);
             let stroke_c = color::with_alpha(p.stroke_color, alpha);
             let shadow_c = color::with_alpha(p.shadow_color, alpha);
@@ -6974,6 +7270,25 @@ pub fn draw_hud_editor(
 
 /// Handles touch input for the MCPE + GoyControl Editor (`draw_hud_editor`).
 /// Returns `true` when the user completes saving or discarding to exit the editor.
+fn sync_pojav_corner_percent(pl: &mut crate::touch::Placement, screen_h_dp: f32) {
+    if !pl.pojav.enabled {
+        return;
+    }
+    let screen_h = if screen_h_dp.is_finite() && screen_h_dp > 0.0 {
+        screen_h_dp
+    } else {
+        360.0
+    };
+    let min_dim_dp = (pl.size * screen_h)
+        * pl.width_ratio.min(pl.height_ratio).max(0.0);
+    let half = min_dim_dp * 0.5;
+    pl.pojav.corner_percent = if half > 0.0 {
+        (pl.roundness / half * 100.0).clamp(0.0, 100.0)
+    } else {
+        0.0
+    };
+}
+
 fn apply_props_slider(
     tc: &mut crate::touch::TouchControls,
     ed: &crate::touch::Editor,
@@ -6985,6 +7300,7 @@ fn apply_props_slider(
     let t = t.clamp(0.0, 1.0);
     let is_joystick = ed.selected == Some(Control::Move) && ed.selected_custom.is_none();
     let mode_idx = tc.settings.mode.index();
+    let screen_h_dp = pojav_screen_h_dp(tc);
     if is_joystick {
         let slot = tc.settings.slot(Control::Move);
         match (tab, index) {
@@ -7006,18 +7322,23 @@ fn apply_props_slider(
         }
         return;
     }
-    let apply_pl = |pl: &mut crate::touch::Placement| match (tab, index) {
-        (0, 0) => pl.opacity = ((t * 100.0).round() / 100.0).clamp(0.0, 1.0),
-        (1, 0) => pl.stroke_size = ((t * 16.0).round() * 0.5).clamp(0.0, 8.0),
-        (1, 1) => {
-            pl.roundness = (t * 50.0).round().clamp(0.0, 50.0);
-            pl.stroke_roundness = pl.roundness;
+    let apply_pl = |pl: &mut crate::touch::Placement| {
+        match (tab, index) {
+            (0, 0) => pl.opacity = ((t * 100.0).round() / 100.0).clamp(0.0, 1.0),
+            (1, 0) => pl.stroke_size = ((t * 16.0).round() * 0.5).clamp(0.0, 8.0),
+            (1, 1) => {
+                pl.roundness = (t * 50.0).round().clamp(0.0, 50.0);
+                pl.stroke_roundness = pl.roundness;
+            }
+            (1, 2) => pl.shadow_size = (t * 12.0).round().clamp(0.0, 12.0),
+            (1, 3) => pl.size = (0.05 + t * 0.39).clamp(0.05, 0.44),
+            (1, 4) => pl.width_ratio = (0.50 + t * 1.50).clamp(0.50, 2.00),
+            (1, 5) => pl.height_ratio = (0.50 + t * 1.50).clamp(0.50, 2.00),
+            _ => {}
         }
-        (1, 2) => pl.shadow_size = (t * 12.0).round().clamp(0.0, 12.0),
-        (1, 3) => pl.size = (0.05 + t * 0.39).clamp(0.05, 0.44),
-        (1, 4) => pl.width_ratio = (0.50 + t * 1.50).clamp(0.50, 2.00),
-        (1, 5) => pl.height_ratio = (0.50 + t * 1.50).clamp(0.50, 2.00),
-        _ => {}
+        if matches!((tab, index), (1, 1) | (1, 3) | (1, 4) | (1, 5)) {
+            sync_pojav_corner_percent(pl, screen_h_dp);
+        }
     };
     if let Some(idx) = ed.selected_custom {
         if let Some(btn) = tc.settings.custom_buttons.get_mut(idx) {
@@ -7964,6 +8285,7 @@ pub fn touch_hud_editor(
             }
 
             let mode_idx = tc.settings.mode.index();
+            let screen_h_dp = pojav_screen_h_dp(tc);
             let mutate_placement =
                 |tc: &mut crate::touch::TouchControls,
                  ed: &crate::touch::Editor,
@@ -7972,11 +8294,13 @@ pub fn touch_hud_editor(
                         if let Some(btn) = tc.settings.custom_buttons.get_mut(idx) {
                             for m in 0..3 {
                                 f(&mut btn.layouts[m]);
+                                sync_pojav_corner_percent(&mut btn.layouts[m], screen_h_dp);
                             }
                         }
                     } else if let Some(c) = ed.selected {
                         let slot = tc.settings.slot(c);
                         f(&mut tc.settings.layouts[mode_idx][slot]);
+                        sync_pojav_corner_percent(&mut tc.settings.layouts[mode_idx][slot], screen_h_dp);
                     }
                 };
 
@@ -8554,7 +8878,7 @@ pub fn touch_hud_editor(
                         }
                         4 => {
                             // + Add Button (supported in BOTH MCPE and GoyControl modes!)
-                            if tc.settings.custom_buttons.len() < 32 {
+                            if tc.settings.custom_buttons.len() < usize::MAX - 1 {
                                 push_undo_snapshot(&mut ed, &tc.settings);
                                 let idx = tc.settings.custom_buttons.len();
                                 let is_goy = tc.settings.control_style == ControlStyle::GoyControl;

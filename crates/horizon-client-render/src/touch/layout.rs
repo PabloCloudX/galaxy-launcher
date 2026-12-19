@@ -313,11 +313,107 @@ fn default_toggle_stroke() -> u32 {
     0xFFEADDFF
 }
 
+/// Native PojavControl styling/behavior for controls imported from a Pojav layout.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct PojavStyle {
+    /// True when this placement is drawn/behaves with PojavControl semantics.
+    #[serde(default)]
+    pub enabled: bool,
+    /// Raw Pojav `cornerRadius` percentage (0..100), kept for export parity.
+    #[serde(default)]
+    pub corner_percent: f32,
+}
+impl PojavStyle {
+    pub fn is_disabled(&self) -> bool {
+        !self.enabled && self.corner_percent == 0.0
+    }
+}
+
+/// Live values of a Pojav-imported button at import time. Used to decide which
+/// raw fields of [`PojavButtonMeta::raw`] still describe the edited button.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PojavControlSnapshot {
+    pub label: String,
+    pub keys: [String; 4],
+    pub center: [f32; 2],
+    pub size: f32,
+    pub width_ratio: f32,
+    pub opacity: f32,
+    pub bg_color: u32,
+    pub stroke_color: u32,
+    pub stroke_size: f32,
+    pub roundness: f32,
+    pub toggleable: bool,
+    pub swipeable: bool,
+    pub passthrough: bool,
+    pub visible_in_game: bool,
+    pub visible_in_menu: bool,
+}
+
+/// Raw PojavControl `ControlData` object preserved for lossless round-trip export.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PojavButtonMeta {
+    /// Original JSON object of the Pojav control, including unknown fields.
+    pub raw: serde_json::Value,
+    pub snapshot: PojavControlSnapshot,
+    /// Layout `scaledAt` scale at which raw width/height/dynamic positions are expressed.
+    pub scaled_at: f32,
+}
+
+/// Raw Pojav joystick properties preserved for lossless round-trip export.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PojavJoystickMeta {
+    pub raw: serde_json::Value,
+    pub snapshot: PojavControlSnapshot,
+    pub scaled_at: f32,
+}
+
+/// A PojavControl joystick (all joysticks are kept; they emit 8-way WASD keys).
+fn default_pojav_placement() -> Placement {
+    let mut p = Placement::new(0.5, 0.5, 0.15);
+    p.pojav.enabled = true;
+    p
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PojavJoystick {
+    #[serde(default = "default_pojav_placement")]
+    pub placement: Placement,
+    #[serde(default)]
+    pub forward_lock: bool,
+    #[serde(default)]
+    pub absolute: bool,
+    #[serde(default)]
+    pub name: String,
+    /// Physical display height in dp at import time (for dp distances such as 60dp lock).
+    #[serde(default)]
+    pub screen_height_dp: f32,
+    /// 60dp expressed as a fraction of screen height.
+    #[serde(default)]
+    pub forward_lock_norm: f32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub meta: Option<PojavJoystickMeta>,
+}
+
+/// Top-level Pojav layout metadata preserved from import for round-trip export.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct PojavLayoutMeta {
+    pub scaled_at: f32,
+    #[serde(default)]
+    pub screen_height_dp: f32,
+    /// Unknown top-level fields from the imported Pojav JSON (e.g. `mControlInfoDataList`).
+    #[serde(default)]
+    pub extra: serde_json::Map<String, serde_json::Value>,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Placement {
     pub center: [f32; 2],
     pub size: f32,
     pub opacity: f32,
+    /// PojavControl visual/behavioral style (disabled for native Horizon/GoyControl buttons).
+    #[serde(default, skip_serializing_if = "PojavStyle::is_disabled")]
+    pub pojav: PojavStyle,
     /// GoyControl Pass-through: dragging on this button also turns the camera.
     #[serde(default)]
     pub passthrough: bool,
@@ -379,6 +475,7 @@ impl Placement {
             center: [x, y],
             size,
             opacity: 0.65,
+            pojav: PojavStyle::default(),
             passthrough: false,
             toggleable: false,
             swipeable: false,
@@ -425,10 +522,63 @@ impl Placement {
         if !self.opacity.is_finite() {
             self.opacity = 0.65;
         }
-        self.size = self.size.clamp(0.045, 0.45);
         self.opacity = self.opacity.clamp(0.0, 1.0);
         self.shape = self.shape.min(6);
         self.icon_id = self.icon_id.min(12);
+        if self.pojav.enabled {
+            // Imported Pojav layouts may have buttons anywhere on (or past) the
+            // screen edge with arbitrary aspect ratios and radii; preserve them.
+            if self.size <= 0.0 || self.size > 64.0 {
+                self.size = self.size.clamp(1e-4, 64.0);
+            }
+            self.width_ratio = if self.width_ratio.is_finite() && self.width_ratio > 0.0 {
+                self.width_ratio.clamp(1e-4, 256.0)
+            } else {
+                1.0
+            };
+            self.height_ratio = if self.height_ratio.is_finite() && self.height_ratio > 0.0 {
+                self.height_ratio.clamp(1e-4, 256.0)
+            } else {
+                1.0
+            };
+            self.stroke_size = if self.stroke_size.is_finite() {
+                self.stroke_size.clamp(0.0, 256.0)
+            } else {
+                0.0
+            };
+            self.stroke_margin = if self.stroke_margin.is_finite() {
+                self.stroke_margin.clamp(-256.0, 256.0)
+            } else {
+                0.0
+            };
+            self.stroke_roundness = if self.stroke_roundness.is_finite() {
+                self.stroke_roundness.clamp(0.0, 4096.0)
+            } else {
+                0.0
+            };
+            self.shadow_size = if self.shadow_size.is_finite() {
+                self.shadow_size.clamp(0.0, 256.0)
+            } else {
+                0.0
+            };
+            self.roundness = if self.roundness.is_finite() {
+                self.roundness.clamp(0.0, 4096.0)
+            } else {
+                0.0
+            };
+            if !self.pojav.corner_percent.is_finite() {
+                self.pojav.corner_percent = 0.0;
+            }
+            for c in &mut self.center {
+                *c = if c.is_finite() {
+                    c.clamp(-64.0, 64.0)
+                } else {
+                    0.5
+                };
+            }
+            return;
+        }
+        self.size = self.size.clamp(0.045, 0.45);
         self.width_ratio = if self.width_ratio.is_finite() && self.width_ratio > 0.05 {
             self.width_ratio.clamp(0.4, 3.2)
         } else {
@@ -547,6 +697,10 @@ pub struct Settings {
     pub active_goy_preset: String,
     #[serde(default)]
     pub control_style: ControlStyle,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pojav_layout: Option<PojavLayoutMeta>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pojav_joysticks: Vec<PojavJoystick>,
     #[serde(default)]
     pub joystick_style: JoystickStyle,
     #[serde(default = "default_floating_pos")]
@@ -683,6 +837,8 @@ impl Default for Settings {
             active_mcpe_preset: default_profile_name(),
             active_goy_preset: default_profile_name(),
             control_style: ControlStyle::Mcpe,
+            pojav_layout: None,
+            pojav_joysticks: Vec::new(),
             joystick_style: JoystickStyle::default(),
             floating_menu_pos: default_floating_pos(),
             snap_to_grid: false,
@@ -754,7 +910,11 @@ impl Settings {
             .and_then(|b| serde_json::from_slice(&b).ok())
             .unwrap_or_default();
         s.sanitize();
-        if s.control_style == ControlStyle::GoyControl && s.custom_buttons.is_empty() {
+        if s.control_style == ControlStyle::GoyControl
+            && s.custom_buttons.is_empty()
+            && s.pojav_layout.is_none()
+            && s.pojav_joysticks.is_empty()
+        {
             s.custom_buttons = Self::default_goy_buttons();
             for c in Control::ALL {
                 s.button_visibility[c as usize] = if c == Control::Move { 1 } else { 2 };
@@ -902,7 +1062,9 @@ impl Settings {
         } else {
             32.0
         };
-        self.custom_buttons.truncate(32);
+        for joystick in &mut self.pojav_joysticks {
+            joystick.placement.sanitize();
+        }
         for button in &mut self.custom_buttons {
             if button.key.is_empty() {
                 button.key = "key.keyboard.unknown".into();
@@ -1833,6 +1995,7 @@ impl Settings {
                 always_visible: in_menu,
                 layouts: [p; 3],
                 drawer: None,
+                pojav: None,
             }
         };
         vec![

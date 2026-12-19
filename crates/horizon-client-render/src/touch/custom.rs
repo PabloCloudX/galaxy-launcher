@@ -6,6 +6,8 @@ use serde::{Deserialize, Serialize};
 pub const POJAV_KEYBOARD_TOKEN: &str = "action:pojav.keyboard";
 /// PojavControl `SPECIALBTN_TOGGLECTRL`: hides/shows the touch controls.
 pub const POJAV_TOGGLE_CONTROLS_TOKEN: &str = "action:pojav.toggle_controls";
+/// PojavControl `SPECIALBTN_MENU`: opens the in-game app menu.
+pub const POJAV_APP_MENU_TOKEN: &str = "action:pojav.app_menu";
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct CustomButton {
     pub key: String,
@@ -23,6 +25,9 @@ pub struct CustomButton {
     /// Native PojavControl drawer membership (main toggle button or aligned child).
     #[serde(default)]
     pub drawer: Option<layout::DrawerLink>,
+    /// Raw Pojav control properties for lossless round-trip export.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pojav: Option<layout::PojavButtonMeta>,
 }
 impl CustomButton {
     pub fn new(key: String, index: usize) -> Self {
@@ -39,6 +44,7 @@ impl CustomButton {
                 0.105,
             ); 3],
             drawer: None,
+            pojav: None,
         }
     }
     pub fn drawer_role(&self) -> layout::DrawerRole {
@@ -62,7 +68,9 @@ impl CustomButton {
             )
             || matches!(
                 token,
-                "action:pojav.keyboard" | "action:pojav.toggle_controls"
+                "action:pojav.keyboard"
+                    | "action:pojav.toggle_controls"
+                    | "action:pojav.app_menu"
             )
             || token
                 .strip_prefix("action:")
@@ -274,6 +282,7 @@ pub fn friendly_token_name_cow(token: &str) -> std::borrow::Cow<'static, str> {
                         "key.debug.overlay" => Cow::Borrowed("Debug Info (F3)"),
                         "pojav.keyboard" => Cow::Borrowed("Keyboard"),
                         "pojav.toggle_controls" => Cow::Borrowed("Toggle Controls"),
+                        "pojav.app_menu" => Cow::Borrowed("App Menu"),
                         other => Cow::Owned(other.trim_start_matches("key.").to_owned()),
                     }
                 } else {
@@ -311,7 +320,7 @@ pub fn choices(raw_keys: bool) -> Vec<(String, String)> {
                 (tok, lbl)
             })
             .chain(
-                [POJAV_KEYBOARD_TOKEN, POJAV_TOGGLE_CONTROLS_TOKEN]
+                [POJAV_KEYBOARD_TOKEN, POJAV_TOGGLE_CONTROLS_TOKEN, POJAV_APP_MENU_TOKEN]
                     .into_iter()
                     .map(|tok| (tok.to_owned(), friendly_token_name(tok))),
             )
@@ -334,6 +343,9 @@ impl TouchControls {
         started: bool,
         ended: bool,
     ) -> bool {
+        if self.pojav_joystick_update(id, point, started, ended) {
+            return true;
+        }
         let has_swipeable = !started
             && !ended
             && self
@@ -366,6 +378,9 @@ impl TouchControls {
     /// Handles touch input for `visible_in_menu` GoyControl buttons & auxiliary controls while any
     /// menu (Main Title Menu, Inventory, Container, Pause, Options) is open.
     pub fn menu_update(&mut self, id: u64, point: [f32; 2], started: bool, ended: bool) -> bool {
+        if self.pojav_joystick_update(id, point, started, ended) {
+            return true;
+        }
         let has_swipeable = !started
             && !ended
             && self
@@ -383,6 +398,10 @@ impl TouchControls {
         handled
     }
     pub fn fit_placement(&self, mut p: Placement) -> Placement {
+        if p.pojav.enabled {
+            // Pojav matches its saved geometry verbatim (no edge clamping or button scaling).
+            return p;
+        }
         let aspect = self.aspect().max(0.1);
         let wr = if p.width_ratio.is_finite() && p.width_ratio > 0.05 {
             p.width_ratio
@@ -715,7 +734,504 @@ impl TouchControls {
         }
         true
     }
-    pub(super) fn custom_update(
+    pub fn pojav_button_pressed(&self, index: usize) -> bool {
+        self.pojav_fingers.values().any(|f| {
+            (f.index == index && f.pressed) || f.slide_target == Some(index)
+        })
+    }
+
+    fn pojav_send_presses(&mut self, id: Option<u64>, index: usize, is_down: bool) {
+        let Some(btn) = self.settings.custom_buttons.get(index) else {
+            return;
+        };
+        let tokens = btn.active_tokens();
+        if is_down {
+            self.clicked = true;
+            let mut held = Vec::new();
+            for tok in &tokens {
+                match tok.as_str() {
+                    "mouse.scroll.up" | "mouse.scroll.down" => {}
+                    POJAV_KEYBOARD_TOKEN => self.keyboard_requested = true,
+                    POJAV_TOGGLE_CONTROLS_TOKEN => {
+                        self.controls_hidden = !self.controls_hidden;
+                    }
+                    POJAV_APP_MENU_TOKEN | "mouse.virtual.toggle" => {
+                        self.custom_events.push((tok.clone(), true));
+                    }
+                    _ => {
+                        if !self.is_token_held_anywhere(tok) {
+                            self.custom_events.push((tok.clone(), true));
+                        }
+                        held.push(tok.clone());
+                    }
+                }
+            }
+            if let Some(id) = id {
+                self.custom_fingers.insert(id, held);
+            }
+        } else {
+            if let Some(id) = id {
+                let stored = self.custom_fingers.remove(&id).unwrap_or_default();
+                for tok in stored.iter().rev() {
+                    if !self.is_token_held_anywhere(tok) {
+                        self.custom_events.push((tok.clone(), false));
+                    }
+                }
+            } else {
+                for tok in tokens.iter().rev() {
+                    let special = matches!(
+                        tok.as_str(),
+                        POJAV_KEYBOARD_TOKEN
+                            | POJAV_TOGGLE_CONTROLS_TOKEN
+                            | POJAV_APP_MENU_TOKEN
+                            | "mouse.scroll.up"
+                            | "mouse.scroll.down"
+                            | "mouse.virtual.toggle"
+                    );
+                    if !special && !self.is_token_held_anywhere(tok) {
+                        self.custom_events.push((tok.clone(), false));
+                    }
+                }
+            }
+            // Pojav sends scroll wheel events from sendKeyPresses(false).
+            for tok in &tokens {
+                if tok == "mouse.scroll.up" || tok == "mouse.scroll.down" {
+                    self.custom_events.push((tok.clone(), true));
+                }
+            }
+        }
+    }
+
+    fn pojav_toggle_button(&mut self, index: usize) {
+        let turning_on = !self.latched_custom_buttons.contains(&index);
+        if turning_on {
+            self.pojav_send_presses(None, index, true);
+            self.latched_custom_buttons.insert(index);
+        } else {
+            self.latched_custom_buttons.remove(&index);
+            self.pojav_send_presses(None, index, false);
+        }
+        self.clicked = true;
+    }
+
+    fn pojav_start_button(&mut self, id: u64, index: usize, point: [f32; 2]) -> bool {
+        let Some(btn) = self.settings.custom_buttons.get(index) else {
+            return false;
+        };
+        let placement = self.custom_placement(index);
+        let is_drawer_main = btn.is_drawer_main();
+        let toggleable = placement.toggleable;
+        self.custom_fingers.entry(id).or_default();
+        self.custom_last_pos.insert(id, point);
+        self.pojav_fingers.insert(
+            id,
+            PojavFinger {
+                index,
+                out_of_bounds: false,
+                pressed: false,
+                slide_target: None,
+                slide_key: None,
+            },
+        );
+        if is_drawer_main {
+            self.fingers.insert(id, (Role::Ignore, point));
+            return true;
+        }
+        if placement.passthrough && !self.in_menu {
+            self.passthrough_fingers.insert(id);
+            self.fingers.insert(
+                id,
+                (
+                    Role::Look {
+                        start: point,
+                        since: Instant::now(),
+                        dragged: false,
+                        held_use: false,
+                        committed: false,
+                    },
+                    point,
+                ),
+            );
+        } else {
+            self.fingers.insert(id, (Role::Ignore, point));
+        }
+        if !toggleable {
+            self.pojav_send_presses(Some(id), index, true);
+            if let Some(f) = self.pojav_fingers.get_mut(&id) {
+                f.pressed = true;
+            }
+        }
+        true
+    }
+
+    fn pojav_slide_key(id: u64) -> u64 {
+        id ^ (1u64 << 63)
+    }
+
+    fn pojav_release_slide(&mut self, id: u64) {
+        let Some(finger) = self.pojav_fingers.get(&id).copied() else {
+            return;
+        };
+        let Some(target) = finger.slide_target else {
+            return;
+        };
+        let key = finger.slide_key.unwrap_or_else(|| Self::pojav_slide_key(id));
+        self.pojav_send_presses(Some(key), target, false);
+        if let Some(pf) = self.pojav_fingers.get_mut(&id) {
+            pf.slide_target = None;
+            pf.slide_key = None;
+        }
+    }
+
+    /// Pojav `ControlLayout.onTouch` slide-through: find the first swipeable Pojav
+    /// button under the finger (in add order, like `getButtonChildren()`).
+    fn pojav_swipe_target_at(&self, point: [f32; 2], own: usize) -> Option<usize> {
+        let aspect = self.aspect();
+        for i in 0..self.settings.custom_buttons.len() {
+            if i == own {
+                continue;
+            }
+            let Some(btn) = self.settings.custom_buttons.get(i) else {
+                continue;
+            };
+            if btn.is_drawer_main() {
+                continue;
+            }
+            let p = self.custom_placement(i);
+            if !p.pojav.enabled || !p.swipeable {
+                continue;
+            }
+            if !self.custom_visible_for_state(i, self.in_menu) {
+                continue;
+            }
+            if layout::contains(p.rect(aspect), point) {
+                return Some(i);
+            }
+        }
+        None
+    }
+
+    fn pojav_end_finger(&mut self, id: u64) -> bool {
+        let Some(f) = self.pojav_fingers.remove(&id) else {
+            return false;
+        };
+        let index = f.index;
+        let placement = self.custom_placement(index);
+        let is_drawer_main = self
+            .settings
+            .custom_buttons
+            .get(index)
+            .is_some_and(|b| b.is_drawer_main());
+        self.custom_last_pos.remove(&id);
+        self.passthrough_fingers.remove(&id);
+        self.fingers.remove(&id);
+        if is_drawer_main {
+            if let Some(group) = self
+                .settings
+                .custom_buttons
+                .get(index)
+                .and_then(|b| b.drawer.as_ref())
+                .filter(|link| link.role == layout::DrawerRole::Main)
+                .map(|link| link.group.clone())
+            {
+                if !self.open_drawers.remove(&group) {
+                    self.open_drawers.insert(group);
+                }
+            }
+            self.clicked = true;
+            self.custom_fingers.remove(&id);
+            return true;
+        }
+        // Pojav ControlLayout.onTouch releases the slided-to button on ACTION_UP.
+        if let Some(target) = f.slide_target {
+            let key = f.slide_key.unwrap_or_else(|| Self::pojav_slide_key(id));
+            self.pojav_send_presses(Some(key), target, false);
+        }
+        if placement.toggleable {
+            self.pojav_toggle_button(index);
+        } else {
+            self.pojav_send_presses(Some(id), index, false);
+        }
+        self.custom_fingers.remove(&id);
+        true
+    }
+
+    fn pojav_move_finger(&mut self, id: u64, point: [f32; 2]) -> bool {
+        let Some(f) = self.pojav_fingers.get(&id).copied() else {
+            return false;
+        };
+        let index = f.index;
+        let is_drawer_main = self
+            .settings
+            .custom_buttons
+            .get(index)
+            .is_some_and(|b| b.is_drawer_main());
+        if !is_drawer_main {
+            let placement = self.custom_placement(index);
+            let aspect = self.aspect();
+            let inside = layout::contains(placement.rect(aspect), point);
+            if !inside {
+                if placement.swipeable && !f.out_of_bounds {
+                    if placement.toggleable {
+                        self.pojav_toggle_button(index);
+                    } else {
+                        self.pojav_send_presses(Some(id), index, false);
+                        if let Some(pf) = self.pojav_fingers.get_mut(&id) {
+                            pf.pressed = false;
+                        }
+                    }
+                }
+                if let Some(pf) = self.pojav_fingers.get_mut(&id) {
+                    pf.out_of_bounds = true;
+                }
+                // Pojav forwards out-of-bounds moves to ControlLayout.onTouch,
+                // which holds the last hit swipeable button until the finger leaves it.
+                if f.slide_target.is_some() {
+                    let still_inside = f.slide_target.is_some_and(|target| {
+                        self.settings.custom_buttons.get(target).is_some_and(|b| {
+                            let tp = self.custom_placement(target);
+                            tp.pojav.enabled
+                                && b.layouts[self.settings.mode.index()].swipeable
+                                && !b.is_drawer_main()
+                                && self.custom_visible_for_state(target, self.in_menu)
+                                && layout::contains(tp.rect(aspect), point)
+                        })
+                    });
+                    if !still_inside {
+                        self.pojav_release_slide(id);
+                    }
+                }
+                let has_slide = self
+                    .pojav_fingers
+                    .get(&id)
+                    .is_some_and(|pf| pf.slide_target.is_some());
+                if !has_slide
+                    && let Some(target) = self.pojav_swipe_target_at(point, index)
+                {
+                    let key = Self::pojav_slide_key(id);
+                    self.pojav_send_presses(Some(key), target, true);
+                    if let Some(pf) = self.pojav_fingers.get_mut(&id) {
+                        pf.slide_target = Some(target);
+                        pf.slide_key = Some(key);
+                    }
+                }
+            } else if f.out_of_bounds {
+                self.pojav_release_slide(id);
+                if placement.swipeable && !placement.toggleable {
+                    self.pojav_send_presses(Some(id), index, true);
+                    if let Some(pf) = self.pojav_fingers.get_mut(&id) {
+                        pf.pressed = true;
+                    }
+                }
+                if let Some(pf) = self.pojav_fingers.get_mut(&id) {
+                    pf.out_of_bounds = false;
+                }
+            }
+        }
+        self.custom_last_pos.insert(id, point);
+        let passthrough_look = !self.in_menu
+            && self
+                .fingers
+                .get(&id)
+                .is_some_and(|(r, _)| matches!(r, Role::Look { .. }));
+        !passthrough_look
+    }
+
+    pub fn pojav_joystick_placement(&self, index: usize) -> Option<Placement> {
+        let mut p = self.settings.pojav_joysticks.get(index)?.placement;
+        if self.settings.left_handed {
+            p.center[0] = 1.0 - p.center[0];
+        }
+        Some(p)
+    }
+
+    fn pojav_joystick_geometry(&self, p: &Placement, aspect: f32) -> ([f32; 4], [f32; 2], f32) {
+        let [nx, ny, nw, nh] = p.rect(aspect);
+        let left = nx * aspect;
+        let top = ny;
+        let width_u = nw * aspect;
+        let side = width_u.min(nh);
+        let center = [left + side * 0.5, top + side * 0.5];
+        ([left, top, width_u, nh], center, side)
+    }
+
+    pub fn pojav_joystick_screen_h(&self, index: usize) -> f32 {
+        let Some(js) = self.settings.pojav_joysticks.get(index) else {
+            return 360.0;
+        };
+        if js.screen_height_dp.is_finite() && js.screen_height_dp > 0.0 {
+            js.screen_height_dp
+        } else if let Some(meta) = &self.settings.pojav_layout
+            && meta.screen_height_dp.is_finite()
+            && meta.screen_height_dp > 0.0
+        {
+            meta.screen_height_dp
+        } else {
+            360.0
+        }
+    }
+
+    pub fn pojav_joystick_at(&self, point: [f32; 2]) -> Option<usize> {
+        if self.editor.is_some() || self.controls_hidden {
+            return None;
+        }
+        let aspect = self.aspect();
+        for i in (0..self.settings.pojav_joysticks.len()).rev() {
+            let Some(p) = self.pojav_joystick_placement(i) else {
+                continue;
+            };
+            let visible = if self.in_menu {
+                p.visible_in_menu
+            } else {
+                p.visible_in_game
+            };
+            if !visible {
+                continue;
+            }
+            let (_, center, side) = self.pojav_joystick_geometry(&p, aspect);
+            let stroke_u = p.stroke_size / self.pojav_joystick_screen_h(i);
+            let hit_radius = side * 0.5 * 0.75 + stroke_u * 0.5;
+            let px = point[0] * aspect;
+            if (px - center[0]).hypot(point[1] - center[1]) <= hit_radius.max(1e-5) {
+                return Some(i);
+            }
+        }
+        None
+    }
+
+    fn pojav_direction_keys(dir: i8) -> &'static [&'static str] {
+        match dir {
+            0 => &["key.keyboard.d"],
+            1 => &["key.keyboard.w", "key.keyboard.d"],
+            2 => &["key.keyboard.w"],
+            3 => &["key.keyboard.w", "key.keyboard.a"],
+            4 => &["key.keyboard.a"],
+            5 => &["key.keyboard.s", "key.keyboard.a"],
+            6 => &["key.keyboard.s"],
+            7 => &["key.keyboard.s", "key.keyboard.d"],
+            _ => &[],
+        }
+    }
+
+    fn pojav_joystick_emit_direction(&mut self, old: i8, new: i8) {
+        if old == new {
+            return;
+        }
+        for tok in Self::pojav_direction_keys(old) {
+            self.custom_events.push(((*tok).to_string(), false));
+        }
+        for tok in Self::pojav_direction_keys(new) {
+            self.custom_events.push(((*tok).to_string(), true));
+        }
+    }
+
+    fn pojav_joystick_set_forward_lock(&mut self, locked: bool) {
+        self.custom_events
+            .push(("key.keyboard.left.control".to_string(), locked));
+    }
+
+    fn pojav_joystick_update_finger(&mut self, id: u64, point: [f32; 2]) {
+        let Some(finger) = self.pojav_joystick_fingers.get(&id).copied() else {
+            return;
+        };
+        let index = finger.joystick;
+        let Some(js) = self.settings.pojav_joysticks.get(index) else {
+            return;
+        };
+        let Some(p) = self.pojav_joystick_placement(index) else {
+            return;
+        };
+        let aspect = self.aspect();
+        let (view_rect, view_center, side) = self.pojav_joystick_geometry(&p, aspect);
+        let screen_h = self.pojav_joystick_screen_h(index);
+        let stroke_u = p.stroke_size / screen_h;
+        let ps = [point[0] * aspect, point[1]];
+        let dx = ps[0] - finger.anchor[0];
+        let dy = ps[1] - finger.anchor[1];
+        let border_radius = side * 0.5 * 0.75;
+        let mut new_lock = finger.forward_lock;
+        if js.forward_lock {
+            // Mathias-Boulay virtual-joystick-android 1.14 places the lock target
+            // `min(60dp, side/2 - stroke/2)` above the square view's top edge.
+            let lock_distance = js
+                .forward_lock_norm
+                .max(0.0)
+                .min((side * 0.5 - stroke_u * 0.5).max(0.0));
+            let lock_center = [view_center[0], view_rect[1] - lock_distance];
+            let button_radius = side * 0.5 * 0.25;
+            new_lock = if lock_center[1] - ps[1] > 0.0 {
+                true
+            } else {
+                (ps[0] - lock_center[0]).hypot(ps[1] - lock_center[1])
+                    < button_radius + stroke_u
+            };
+        }
+        if new_lock != finger.forward_lock {
+            self.pojav_joystick_set_forward_lock(new_lock);
+        }
+        let direction = if new_lock {
+            2
+        } else if border_radius <= 0.0 {
+            -1
+        } else {
+            let dist = dx.hypot(dy);
+            let clamped = dist.min(border_radius);
+            let strength = (100.0 * clamped / border_radius) as i32;
+            if strength < 35 {
+                -1
+            } else {
+                let mut angle = (-dy).atan2(dx).to_degrees() as i32;
+                if angle < 0 {
+                    angle += 360;
+                }
+                ((((angle as f64 + 22.5) / 45.0) as i64).rem_euclid(8)) as i8
+            }
+        };
+        self.pojav_joystick_emit_direction(finger.direction, direction);
+        if let Some(f) = self.pojav_joystick_fingers.get_mut(&id) {
+            f.direction = direction;
+            f.forward_lock = new_lock;
+            f.pos = ps;
+        }
+    }
+
+    /// Knob offset (fraction of the joystick view side) and forward-lock flag for rendering.
+    pub fn pojav_joystick_knob(&self, index: usize) -> (f32, f32, bool) {
+        let Some(finger) = self
+            .pojav_joystick_fingers
+            .values()
+            .find(|f| f.joystick == index)
+        else {
+            return (0.0, 0.0, false);
+        };
+        let Some(p) = self.pojav_joystick_placement(index) else {
+            return (0.0, 0.0, false);
+        };
+        let aspect = self.aspect();
+        let (_, _, side) = self.pojav_joystick_geometry(&p, aspect);
+        if finger.forward_lock {
+            let screen_h = self.pojav_joystick_screen_h(index);
+            let stroke_u = p.stroke_size / screen_h;
+            let bg_r = (side * 0.5 * 0.75 - stroke_u * 0.5).max(0.0);
+            let frac = if side > 0.0 { -bg_r / side } else { 0.0 };
+            return (0.0, frac, true);
+        }
+        let mut dx = finger.pos[0] - finger.anchor[0];
+        let mut dy = finger.pos[1] - finger.anchor[1];
+        let border = side * 0.375;
+        let d = dx.hypot(dy);
+        if d > border && d > 0.0 {
+            dx *= border / d;
+            dy *= border / d;
+        }
+        if side > 0.0 {
+            (dx / side, dy / side, false)
+        } else {
+            (0.0, 0.0, false)
+        }
+    }
+
+    fn pojav_joystick_update(
         &mut self,
         id: u64,
         point: [f32; 2],
@@ -723,6 +1239,98 @@ impl TouchControls {
         ended: bool,
     ) -> bool {
         if ended {
+            if let Some(f) = self.pojav_joystick_fingers.remove(&id) {
+                self.pojav_joystick_emit_direction(f.direction, -1);
+                if f.forward_lock {
+                    self.pojav_joystick_set_forward_lock(false);
+                }
+                self.fingers.remove(&id);
+                return true;
+            }
+            return false;
+        }
+        if started {
+            if self.pojav_joystick_fingers.contains_key(&id) {
+                return true;
+            }
+            // Android dispatches touches to the topmost view: buttons and drawers are
+            // added after joysticks in Pojav, so a button over a joystick wins.
+            if self.custom_at(point).is_some() {
+                return false;
+            }
+            let Some(index) = self.pojav_joystick_at(point) else {
+                return false;
+            };
+            // A JoystickView tracks one pointer id at a time; additional fingers on
+            // the same joystick are consumed but do not steer it.
+            if self
+                .pojav_joystick_fingers
+                .values()
+                .any(|f| f.joystick == index)
+            {
+                self.fingers.insert(id, (Role::Ignore, point));
+                return true;
+            }
+            let Some(p) = self.pojav_joystick_placement(index) else {
+                return false;
+            };
+            let Some(js) = self.settings.pojav_joysticks.get(index) else {
+                return false;
+            };
+            let aspect = self.aspect();
+            let (_, view_center, _) = self.pojav_joystick_geometry(&p, aspect);
+            let anchor = if js.absolute {
+                view_center
+            } else {
+                [point[0] * aspect, point[1]]
+            };
+            self.pojav_joystick_fingers.insert(
+                id,
+                PojavJoystickFinger {
+                    joystick: index,
+                    anchor,
+                    pos: [point[0] * aspect, point[1]],
+                    direction: -1,
+                    forward_lock: false,
+                },
+            );
+            self.fingers.insert(id, (Role::Ignore, point));
+            self.pojav_joystick_update_finger(id, point);
+            return true;
+        }
+        if self.pojav_joystick_fingers.contains_key(&id) {
+            self.pojav_joystick_update_finger(id, point);
+            return true;
+        }
+        false
+    }
+
+    fn clear_pojav_joystick_fingers(&mut self) {
+        let fingers = std::mem::take(&mut self.pojav_joystick_fingers);
+        for (_, f) in fingers {
+            for tok in Self::pojav_direction_keys(f.direction) {
+                self.custom_events.push(((*tok).to_string(), false));
+            }
+            if f.forward_lock {
+                self.pojav_joystick_set_forward_lock(false);
+            }
+        }
+    }
+
+    pub(super) fn custom_update(
+        &mut self,
+        id: u64,
+        point: [f32; 2],
+        started: bool,
+        ended: bool,
+    ) -> bool {
+        if self.pojav_joystick_update(id, point, started, ended) {
+            return true;
+        }
+        if ended {
+            if self.pojav_fingers.contains_key(&id) {
+                return self.pojav_end_finger(id);
+            }
             self.custom_last_pos.remove(&id);
             let had_swipe = self.custom_swipe_btn.remove(&id).is_some();
             if self.custom_fingers.contains_key(&id) {
@@ -741,9 +1349,21 @@ impl TouchControls {
         if started {
             self.custom_last_pos.insert(id, point);
             if let Some(index) = self.custom_at(point) {
+                let is_pojav = self
+                    .settings
+                    .custom_buttons
+                    .get(index)
+                    .is_some_and(|b| b.layouts[self.settings.mode.index()].pojav.enabled)
+                    || self.custom_placement(index).pojav.enabled;
+                if is_pojav {
+                    return self.pojav_start_button(id, index, point);
+                }
                 return self.activate_custom_button_at(id, index, point, false);
             }
             return false;
+        }
+        if self.pojav_fingers.contains_key(&id) {
+            return self.pojav_move_finger(id, point);
         }
 
         // Strict pointer ownership: never steal a finger owned by movement, built-in buttons,
@@ -768,6 +1388,7 @@ impl TouchControls {
                 .enumerate()
                 .any(|(i, b)| {
                     b.layouts[mode_idx].swipeable
+                        && !b.layouts[mode_idx].pojav.enabled
                         && (self.editor.is_some() || !self.drawer_child_closed(i))
                 });
             if !any_swipeable {
@@ -824,6 +1445,7 @@ impl TouchControls {
             // 2. Check if the finger slid onto a `swipeable` ("Swipe: ON") custom button
             if let Some(idx) = hit
                 && self.custom_placement(idx).swipeable
+                && !self.custom_placement(idx).pojav.enabled
                 && self.custom_swipe_btn.get(&id) != Some(&idx)
             {
                 if self.custom_fingers.contains_key(&id) {
@@ -865,6 +1487,10 @@ impl TouchControls {
     }
     pub fn custom_button_held(&self, index: usize) -> bool {
         self.custom_swipe_btn.values().any(|&idx| idx == index)
+            || self
+                .pojav_fingers
+                .values()
+                .any(|f| f.index == index && f.pressed)
     }
     pub fn custom_button_toggled(&self, index: usize) -> bool {
         self.latched_custom_buttons.contains(&index)
@@ -876,6 +1502,8 @@ impl TouchControls {
         std::mem::take(&mut self.custom_events)
     }
     pub(super) fn clear_custom(&mut self) {
+        self.pojav_fingers.clear();
+        self.clear_pojav_joystick_fingers();
         self.custom_last_pos.clear();
         self.custom_swipe_btn.clear();
         let mut all_tokens: std::collections::BTreeSet<String> =
@@ -1496,6 +2124,9 @@ mod tests {
         let mut t = TouchControls::default();
         t.viewport(1920, 1080);
         t.settings.set_control_style(layout::ControlStyle::GoyControl);
+        // Drawer touch tests exercise camera drags on the left side, outside the
+        // bottom-left dynamic joystick spawn zone.
+        t.settings.joystick_style.move_area = JoystickMoveArea::MidBottomLeft;
         t.settings.custom_buttons.clear();
         t
     }
@@ -1673,7 +2304,7 @@ mod tests {
         assert!(t.key_events().is_empty());
 
         // Sliding over a closed swipeable child does not trigger it.
-        t.update(2, [0.40, 0.40], true, false);
+        t.update(2, [0.55, 0.40], true, false);
         let delta = t.update(2, child_center, false, false);
         assert!(delta[0] != 0.0 || delta[1] != 0.0);
         assert!(t.key_events().is_empty());
@@ -1736,4 +2367,234 @@ mod tests {
         assert_eq!(t.custom_at(detached_center), Some(0));
         assert!(!t.drawer_is_open("drawer-a"));
     }
+    fn pojav_controls(value: serde_json::Value) -> TouchControls {
+        let bytes = serde_json::to_vec(&value).expect("serialize pojav layout");
+        let imported = crate::touch::pojav::import_layout(
+            &bytes,
+            "pojav-test.json",
+            &crate::touch::pojav::ImportOptions::default(),
+        )
+        .expect("import pojav layout");
+        let mut t = TouchControls::default();
+        t.settings = imported.settings;
+        t.viewport(2400, 1080);
+        t
+    }
+
+    #[test]
+    fn pojav_buttons_match_touch_toggle_swipe_and_scroll_semantics() {
+        let mut t = pojav_controls(serde_json::json!({
+            "version": 8,
+            "scaledAt": 100,
+            "mControlDataList": [
+                {"name": "W", "dynamicX": "0", "dynamicY": "0", "width": 100, "height": 100,
+                 "keycodes": [87], "isSwipeable": true,
+                 "bgColor": 184549376i64, "strokeColor": -1, "strokeWidth": 0.5},
+                {"name": "Toggle", "dynamicX": "400", "dynamicY": "0", "width": 100, "height": 100,
+                 "keycodes": [66], "isToggle": true},
+                {"name": "SwipeD", "dynamicX": "0", "dynamicY": "400", "width": 100, "height": 100,
+                 "keycodes": [68], "isSwipeable": true},
+                {"name": "Scroll", "dynamicX": "400", "dynamicY": "400", "width": 100, "height": 100,
+                 "keycodes": [-7]}
+            ],
+            "mDrawerDataList": [],
+            "mJoystickDataList": []
+        }));
+        let a = t.custom_placement(0).center;
+        let b = t.custom_placement(1).center;
+        let c = t.custom_placement(2).center;
+        let scroll = t.custom_placement(3).center;
+
+        // Non-toggle: down presses, release releases.
+        assert_eq!(t.custom_at(a), Some(0));
+        t.update(1, a, true, false);
+        assert_eq!(t.key_events(), [("key.keyboard.w".into(), true)]);
+        assert!(t.pojav_button_pressed(0));
+        // Slide to the other swipeable button: original releases, target presses.
+        t.update(1, c, false, false);
+        assert_eq!(
+            t.key_events(),
+            [
+                ("key.keyboard.w".into(), false),
+                ("key.keyboard.d".into(), true)
+            ]
+        );
+        assert!(!t.pojav_button_pressed(0));
+        assert!(t.pojav_button_pressed(2));
+        // Sliding back to own button releases the target and re-presses own.
+        t.update(1, a, false, false);
+        assert_eq!(
+            t.key_events(),
+            [
+                ("key.keyboard.d".into(), false),
+                ("key.keyboard.w".into(), true)
+            ]
+        );
+        t.update(1, a, false, true);
+        assert_eq!(t.key_events(), [("key.keyboard.w".into(), false)]);
+
+        // Toggle: nothing on down, flips and sends on up.
+        t.update(2, b, true, false);
+        assert!(t.key_events().is_empty());
+        assert!(!t.custom_button_toggled(1));
+        t.update(2, b, false, true);
+        assert_eq!(t.key_events(), [("key.keyboard.b".into(), true)]);
+        assert!(t.custom_button_toggled(1));
+        t.update(3, b, true, false);
+        t.update(3, b, false, true);
+        assert_eq!(t.key_events(), [("key.keyboard.b".into(), false)]);
+        assert!(!t.custom_button_toggled(1));
+
+        // Scroll only fires on release (sendKeyPresses(false)).
+        t.update(4, scroll, true, false);
+        assert!(t.key_events().is_empty());
+        t.update(4, scroll, false, true);
+        assert_eq!(t.key_events(), [("mouse.scroll.up".into(), true)]);
+    }
+
+    #[test]
+    fn pojav_drawers_toggle_on_release_and_children_align() {
+        let mut t = pojav_controls(serde_json::json!({
+            "version": 8,
+            "scaledAt": 100,
+            "mControlDataList": [],
+            "mDrawerDataList": [{
+                "orientation": "right",
+                "properties": {
+                    "name": "Drawer", "dynamicX": "100", "dynamicY": "100",
+                    "width": 80, "height": 80, "keycodes": [0],
+                    "bgColor": 150994944i64, "strokeColor": -1, "strokeWidth": 0.5
+                },
+                "buttonProperties": [{
+                    "name": "Sub", "keycodes": [69], "dynamicX": "0", "dynamicY": "0",
+                    "width": 10, "height": 10
+                }]
+            }],
+            "mJoystickDataList": []
+        }));
+        let main = t.custom_placement(0).center;
+        let child = t.custom_placement(1).center;
+        assert!(child[0] > main[0]);
+        assert!(!t.custom_visible_for_state(1, false));
+        assert!(t.custom_at(child).is_none());
+        // Down does not toggle, release opens.
+        t.update(1, main, true, false);
+        assert!(!t.drawer_is_open("drawer-0"));
+        assert!(t.key_events().is_empty());
+        t.update(1, main, false, true);
+        assert!(t.drawer_is_open("drawer-0"));
+        assert!(t.custom_visible_for_state(1, false));
+        assert_eq!(t.custom_at(child), Some(1));
+        assert!(t.key_events().is_empty());
+        t.update(2, child, true, false);
+        assert_eq!(t.key_events(), [("key.keyboard.e".into(), true)]);
+        t.update(2, child, false, true);
+        assert_eq!(t.key_events(), [("key.keyboard.e".into(), false)]);
+        // Tap main again to close.
+        t.update(3, main, true, false);
+        t.update(3, main, false, true);
+        assert!(!t.drawer_is_open("drawer-0"));
+    }
+
+    #[test]
+    fn pojav_special_buttons_dispatch_on_down_and_release() {
+        let mut t = pojav_controls(serde_json::json!({
+            "version": 8,
+            "scaledAt": 100,
+            "mControlDataList": [
+                {"name": "Keyboard", "dynamicX": "0", "dynamicY": "0", "width": 80, "height": 80, "keycodes": [-1]},
+                {"name": "GUI", "dynamicX": "600", "dynamicY": "0", "width": 80, "height": 80, "keycodes": [-2]},
+                {"name": "Mouse", "dynamicX": "1200", "dynamicY": "0", "width": 80, "height": 80, "keycodes": [-5]},
+                {"name": "Menu", "dynamicX": "1800", "dynamicY": "0", "width": 80, "height": 80, "keycodes": [-9]}
+            ],
+            "mDrawerDataList": [],
+            "mJoystickDataList": []
+        }));
+        // Keyboard (-1) requests keyboard on down only.
+        let kb = t.custom_placement(0).center;
+        t.update(1, kb, true, false);
+        assert!(t.take_keyboard_request());
+        t.update(1, kb, false, true);
+        assert!(!t.take_keyboard_request());
+        // Toggle controls (-2) hides controls on down; the GUI button remains reachable.
+        let gui = t.custom_placement(1).center;
+        t.update(2, gui, true, false);
+        assert!(t.controls_hidden);
+        assert!(t.custom_at(gui).is_some());
+        t.update(2, gui, false, true);
+        assert!(t.controls_hidden);
+        t.update(3, gui, true, false);
+        t.update(3, gui, false, true);
+        assert!(!t.controls_hidden);
+        // Virtual mouse (-5) emits the toggle token on down only.
+        let mouse = t.custom_placement(2).center;
+        t.update(4, mouse, true, false);
+        assert_eq!(t.key_events(), [("mouse.virtual.toggle".into(), true)]);
+        t.update(4, mouse, false, true);
+        assert!(t.key_events().is_empty());
+        // App menu (-9) opens the floating menu token.
+        let menu = t.custom_placement(3).center;
+        t.update(5, menu, true, false);
+        assert_eq!(t.key_events(), [("action:pojav.app_menu".into(), true)]);
+        t.update(5, menu, false, true);
+        assert!(t.key_events().is_empty());
+    }
+
+    #[test]
+    fn pojav_joystick_emits_8way_wasd_and_forward_lock() {
+        let mut t = pojav_controls(serde_json::json!({
+            "version": 8,
+            "scaledAt": 100,
+            "mControlDataList": [],
+            "mDrawerDataList": [],
+            "mJoystickDataList": [{
+                "name": "Stick", "dynamicX": "20", "dynamicY": "20", "width": 100, "height": 100,
+                "forwardLock": true, "absolute": true, "strokeWidth": 1, "strokeColor": -1
+            }]
+        }));
+        let p = t.settings.pojav_joysticks[0].placement;
+        let aspect = t.aspect();
+        let (view_rect, center_u, side) = t.pojav_joystick_geometry(&p, aspect);
+        let center = [center_u[0] / aspect, center_u[1]];
+        assert!(side > 0.1);
+        assert_eq!(t.pojav_joystick_at(center), Some(0));
+        // Down at centre: no direction yet (deadzone).
+        t.update(1, center, true, false);
+        assert!(t.key_events().is_empty());
+        // Right of centre beyond 35% deadzone -> EAST -> D.
+        let right = [(center_u[0] + side * 0.2) / aspect, center_u[1]];
+        t.update(1, right, false, false);
+        assert_eq!(t.key_events(), [("key.keyboard.d".into(), true)]);
+        // Above centre -> NORTH -> W, releasing D.
+        let up = [center_u[0] / aspect, center_u[1] - side * 0.2];
+        t.update(1, up, false, false);
+        assert_eq!(
+            t.key_events(),
+            [
+                ("key.keyboard.d".into(), false),
+                ("key.keyboard.w".into(), true)
+            ]
+        );
+        // Small move within deadzone -> direction none, releases W.
+        let near = [center_u[0] / aspect, center_u[1] - side * 0.03];
+        t.update(1, near, false, false);
+        assert_eq!(t.key_events(), [("key.keyboard.w".into(), false)]);
+        // Drag above the square view's top edge to the forward-lock target.
+        let stroke_u = t.settings.pojav_joysticks[0].placement.stroke_size
+            / t.pojav_joystick_screen_h(0);
+        let lock_dist = (side * 0.5 - stroke_u * 0.5).max(0.0);
+        let lock_y = view_rect[1] - lock_dist - 0.01;
+        let locked = [center_u[0] / aspect, lock_y];
+        t.update(1, locked, false, false);
+        let ev = t.key_events();
+        assert!(ev.contains(&("key.keyboard.left.control".into(), true)), "{ev:?}");
+        assert!(ev.contains(&("key.keyboard.w".into(), true)), "{ev:?}");
+        // Release clears direction and forward lock.
+        t.update(1, locked, false, true);
+        let ev = t.key_events();
+        assert!(ev.contains(&("key.keyboard.w".into(), false)), "{ev:?}");
+        assert!(ev.contains(&("key.keyboard.left.control".into(), false)), "{ev:?}");
+        assert!(!t.pojav_joystick_fingers.contains_key(&1));
+    }
+
 }

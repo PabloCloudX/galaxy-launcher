@@ -108,6 +108,13 @@ pub fn set_android_dpi(dpi: f32) {
     }
 }
 
+/// Current Android display density (physical px per dp), when known.
+pub fn android_dpi() -> Option<f32> {
+    let bits = ANDROID_DPI_BITS.load(std::sync::atomic::Ordering::Relaxed);
+    let dpi = f32::from_bits(bits);
+    (dpi >= 1.0).then_some(dpi)
+}
+
 pub fn set_ui_scale_percent(percent: u32) {
     let clamped = if percent == 0 {
         100
@@ -2426,6 +2433,33 @@ impl<'a> Ui<'a> {
         color: u32,
         text: &str,
     ) -> f32 {
+        self.text_line_impl(face, size, line, x, y, color, text, true)
+    }
+    /// Same as [`Self::text_line`] without the pixel drop-shadow (Pojav TextView look).
+    pub fn text_line_plain(
+        &mut self,
+        face: Face,
+        size: f32,
+        line: f32,
+        x: f32,
+        y: f32,
+        color: u32,
+        text: &str,
+    ) -> f32 {
+        self.text_line_impl(face, size, line, x, y, color, text, false)
+    }
+    #[allow(clippy::too_many_arguments)]
+    fn text_line_impl(
+        &mut self,
+        face: Face,
+        size: f32,
+        line: f32,
+        x: f32,
+        y: f32,
+        color: u32,
+        text: &str,
+        shadow: bool,
+    ) -> f32 {
         let (dy, alpha) = self.stagger_transform(x, y, 60.0, line);
         let y = y + dy;
         let color = if alpha < 0.999 {
@@ -2475,7 +2509,7 @@ impl<'a> Ui<'a> {
         // Authentic Minecraft crisp pixel drop-shadow for light/bright text so labels
         // pop cleanly over both dark panels and translucent world/panorama backdrops.
         let a_u8 = (color >> 24) & 0xff;
-        if a_u8 >= 96 {
+        if shadow && a_u8 >= 96 {
             let r = (color & 0xff) as f32 / 255.0;
             let g = ((color >> 8) & 0xff) as f32 / 255.0;
             let b = ((color >> 16) & 0xff) as f32 / 255.0;

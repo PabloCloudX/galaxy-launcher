@@ -142,6 +142,24 @@ pub fn attack_indicator(setting: u8, crosshair: bool) -> u8 {
     }
 }
 
+#[derive(Clone, Copy, Debug)]
+struct PojavFinger {
+    index: usize,
+    out_of_bounds: bool,
+    pressed: bool,
+    slide_target: Option<usize>,
+    slide_key: Option<u64>,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct PojavJoystickFinger {
+    joystick: usize,
+    anchor: [f32; 2],
+    pos: [f32; 2],
+    direction: i8,
+    forward_lock: bool,
+}
+
 /// A finger ray through the perspective projection, without rotating the view.
 pub fn screen_direction(
     forward: [f64; 3],
@@ -208,6 +226,10 @@ pub struct TouchControls {
     custom_swipe_btn: BTreeMap<u64, usize>,
     builtin_swipe_ctrl: BTreeMap<u64, Control>,
     latched_custom_buttons: BTreeSet<usize>,
+    /// Pojav-imported button fingers (native press/release/swipe semantics).
+    pojav_fingers: BTreeMap<u64, PojavFinger>,
+    /// Pojav-imported joystick fingers (8-way WASD + forward lock).
+    pojav_joystick_fingers: BTreeMap<u64, PojavJoystickFinger>,
     /// Open PojavControl drawers, keyed by drawer group name.
     pub open_drawers: BTreeSet<String>,
     latched_controls: u16,
@@ -264,6 +286,8 @@ impl Default for TouchControls {
             custom_swipe_btn: BTreeMap::new(),
             builtin_swipe_ctrl: BTreeMap::new(),
             latched_custom_buttons: BTreeSet::new(),
+            pojav_fingers: BTreeMap::new(),
+            pojav_joystick_fingers: BTreeMap::new(),
             open_drawers: BTreeSet::new(),
             latched_controls: 0,
             custom_events: Vec::new(),
@@ -420,7 +444,9 @@ impl TouchControls {
             && self.settings.joystick_style.move_area != JoystickMoveArea::AbsoluteFixed
     }
     pub fn control_at_point(&self, point: [f32; 2]) -> bool {
-        self.custom_at(point).is_some() || self.control_at(point).is_some()
+        self.custom_at(point).is_some()
+            || self.pojav_joystick_at(point).is_some()
+            || self.control_at(point).is_some()
     }
     /// Inventory overlays retain custom key holds, but never apply world gestures.
     pub fn clear_world_gesture(&mut self) {

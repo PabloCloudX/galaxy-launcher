@@ -418,173 +418,45 @@ Horizon `pojav/keys.rs:47-181` maps every key listed in `LwjglGlfwKeycode.java` 
 
 ---
 
-## 5. Gap Matrix
+## 5. Parity matrix
 
-Legend: **Have** = supported and aligned; **Partial** = supported with behavioral/format differences; **Missing** = no equivalent or lossy; **WIP** = uncommitted reference code exists in `touch/pojav*` and the listed call sites, needs completion/verification.
+All PojavControl data is imported into Galaxy Touch (`ControlStyle::GoyControl`) presets. The importer accepts any number of buttons, drawers and joysticks; no 32-button cap or placement clamping is applied to Pojav-imported controls.
 
-| Area | Pojav behavior (source) | Horizon current state (source) | Gap / required work |
-|---|---|---|---|
-| **GLFW keycodes** | Keycodes are GLFW ints; `>=0` key press, `<0` special (`ControlButton.java:190-201`); all defines `LwjglGlfwKeycode.java:36-162`. | Full token table `pojav/keys.rs:47-181`, inverse `:198-216`. Custom buttons dispatch tokens (`android_input.rs:240-430`), editor picker list (`touch_ui.rs:1132-1161`). | **Partial/Have**: World2 (162) and F25 (314) have no Horizon tokens → unknown; `-9` collision with Escape; confirm all tokens accepted by `keybinds::key_code` tests (`keys.rs:368-406`). |
-| **4-key macros** | All up to 4 keycodes sent together on press/release; order preserved; modifiers tracked via `CallbackBridge.setModifiers` (`ControlButton.java:190-201`). | `CustomButton` has `key` + `second_key` + `third_key` + `fourth_key` (`custom.rs:11-17`); `activate_custom_button_at` emits all active tokens and releases in reverse (`custom.rs:495-583`); `active_tokens` dedups and sorts by dispatch priority (`custom.rs:103-174`). MCPE clears slots 2–4 (`layout.rs:873-888`); GoyControl keeps them. | **Partial**: ordering in Pojav is raw array order; Horizon sorts by action priority (WASD/space/etc. before others) and dedups duplicates. Need verify modifier-key tokens (LShift/LCtrl/LAlt) in a macro update modifier state for other tokens like Pojav `setModifiers`; ref-counted holds already prevent duplicate edges (`custom.rs:462-483,573-583`). Import maps all 4 slots (`pojav.rs:1095-1145`). |
-| **Toggle** | `isToggle`: tap latches; next tap releases; visually overlays accent; swipe off when out of bounds releases keys via `triggerToggle` (`ControlButton.java:123-167,179-188`). | `Placement.toggleable`; latched strictly per button index; emits press on latch, release on unlatch; press state drawn with toggle colors (`custom.rs:522-570,763-765`; `touch_ui.rs:1581-1601`; `touch.rs:1919-1931`). | **Have** for custom/Goy buttons. Check swipe+toggle combination parity (`ControlButton` releases on out-of-bounds even for toggle via `triggerToggle` toggling state, whereas Horizon releases only when sliding off a swipeable button and latches per index; review `custom.rs:704-728`). |
-| **Swipeable** | `isSwipeable`: dragging out of bounds releases key (with toggle calls `triggerToggle`), dragging back in re-presses for non-toggle (`ControlButton.java:123-144`). | `Placement.swipeable`; custom buttons interpolate finger path across swipeable buttons, release when sliding off, activate when sliding onto (`custom.rs:660-746`); built-in swipe supported (`touch.rs:1120-1180`). | **Partial**: Horizon activates **any** swipeable button slid onto even without starting on it (intended Goy feature); Pojav only re-presses the same button when finger re-enters. Also Horizon does not support toggling via swipe-off; document divergence or add mode. |
-| **Pass-through** | `passThruEnabled`: when `isGrabbing()`, `ACTION_MOVE` and up/cancel are dispatched to game surface so drag also looks around (`ControlButton.java:113-167`). | `Placement.passthrough`; custom button inserts a `Role::Look` finger while still firing token (`custom.rs:544-605,735-743`); built-in attack uses passthrough (`layout.rs:596`). | **Have** for custom/Goy buttons; ensure held key + look simultaneous matches Pojav touch dispatch and works in menus (Horizon disables passthrough in menu: `custom.rs:585`). |
-| **Colors / stroke / roundness / opacity** | `GradientDrawable`: fill `bgColor`, stroke `strokeColor`, stroke px `(int)dpToPx(strokeWidth * layoutScale/100)`, corner radius `min(w,h)/2 * cornerRadius/100` px; alpha `view.setAlpha(opacity)` (`ControlInterface.java:113-122,203-206`; `ControlLayout.java:139-143`). | `Placement`: ARGB `button_color`, `stroke_color`, `roundness` dp 0–50, `stroke_roundness`, `stroke_size` dp 0–8, `stroke_margin`, `shadow_*`, `on_click_*`, `on_toggle_*`, `shape` 0–6, `opacity`; draw `goy_box`/`draw_goy_static_button` (`layout.rs:276-335`; `touch_ui.rs:1536-1615`; `touch.rs:1902-1966`; `ui_theme.rs:65`). Import/export conversion in `pojav.rs:973-1088,1371-1398`. | **Partial**: rounding percent → absolute dp clamp 50; stroke clamped 8dp and drawn `1..5px`/`>0.1` threshold (`touch.rs:1948-1949`); Horizon adds shape/icon/shadow; pressed/toggle colors are Horizon theme defaults, not Pojav's translucent white/accent; alpha = ARGB alpha × opacity in both (compatible). `cornerRadius` uses scaled grid; matches. Export loses shape/icon/shadows/on_* colors. |
-| **Visibility game/menu** | `displayInGame` (grabbing) / `displayInMenu` (!grabbing); `setControlVisible` ANDs global visibility; `isHideable` false for `-2`/`-5`; editor shows all (`ControlLayout.java:237-269`; `ControlInterface.java:53-56,66-69,84`). | `Placement.visible_in_game`/`visible_in_menu`; custom visibility honors `controls_hidden` except toggle/virtualmouse buttons (`custom.rs:406-460`); built-ins `visible_for_state` (`touch.rs:476-531`); `menu_update` handles visible custom buttons in menus (`custom.rs:351-369`; `game.rs:16993-17032`). Import maps `displayInGame/Menu`; drawer subs inherit parent (`pojav.rs:1047-1052,1245-1260`). | **Have/Partial**: Horizon builds-in extra rules (inventory overrides, MCPE all-visible-in-menu reset at `layout.rs:791-797`, Shield availability). Global hidden state `controls_hidden` is runtime-only. Drawer initial hidden state not preserved after flatten. |
-| **Drawers / sub-buttons** | Drawer: main button only toggles sub visibility on up; sub-buttons `GONE` until opened; orientations LEFT/RIGHT/UP/DOWN auto-align spaced by `parentSize+2dp` and resize to parent; FREE preserves sub geometry and shows as normal buttons (`ControlDrawer.java:28-106,139-153`; `ControlSubButton.java:23-30,54-64`; `ControlDrawerData.java`). | Flattened once at import into static custom buttons: main with no keys; subs aligned per orientation with `margin_dp`; subs inherit parent visibility; FREE uses own geometry (`pojav.rs:1227-1310`). No drawer runtime widget in `touch.rs`/`custom.rs`. | **Missing**: no runtime drawer grouping, open/close toggle, initial collapsed state, or dynamic alignment on resize; flattening explodes button count (could exceed 32) and prevents round-trip to drawers. Recommended data model in §6. |
-| **Joystick: absolute / forwardLock / multiple** | Boolean `absolute` → `setFixedCenter`; `forwardLock` → `setForwardLockDistance(60dp)` + `setAutoReCenterButton(true)`, sends `LEFT_CONTROL` on lock; deadzone 35; 8-way discrete `W/A/S/D` key events; joystick `keycodes` unused; multiple joysticks all added (`ControlJoystick.java:30-36,51-77,89-98,120-121,128-167`; `ControlLayout.java:107-110`). | One built-in `Control::Move`; import maps first joystick (`pojav.rs:1312-1327`): style colors/opacity/stroke/roundness, `move_area` = `AbsoluteFixed` if `absolute` else `FollowFinger`, `sprint_with_joystick=forwardLock`. Driver: `state()` builds analog `PadState.left` from `Role::Move(anchor)` (`touch.rs:1352-1376`); forward sprint when `left[1] > 1.0` sets `Button::LeftStick` (`touch.rs:1367-1375`); dynamic spawn zone (`touch.rs:965-1012`, `414-418`; `custom.rs:337-367`). | **Partial/Missing**: only first joystick survives; analog stick instead of discrete 8-dir key events (affects mods/keybinds expecting W/A/S/D pressed edges and `LEFT_CONTROL`); no 35 deadzone config or 60dp forward-lock distance; `sprint_with_joystick` threshold is radius-based and only works when not Dpad (`touch.rs:1370-1375`); `absolute=false` maps to FollowFinger zone `mx<0.48 && y>0.25` rather than Pojav's recentering within the joystick view; joystick background is drawn as circle (`touch.rs:2089-2117`, `touch_ui.rs:1484-1522`) whereas Pojav uses rounded rect/circle via JoystickView bounds; style lacks stick size control from Pojav (none) and uses defaults (`stick_size 0.42`). |
-| **Keyboard action (`-1`)** | Toggle soft keyboard (`ControlButton.java:205-207`; `MainActivity.java:447-449`; `TouchCharInput.java:64`). | Token `action:pojav.keyboard` accepted (`custom.rs:50,505-516`); `keyboard_requested` consumed in game (`game.rs:17025-17028,17132-17134`; `android_input.rs:1234-1295`) and menu (`startup_menu.rs:1048-1053,1935`); editor list (`touch_ui.rs:1159`). | **Partial/Have**: Horizon always opens keyboard (chat when in world), never toggles/closes; platform text state resync differs (`platform::show`/`hide`). Ensure `pojav.rs` import maps `-1` to this token (it does through `keys.rs`). |
-| **Toggle GUI / controls action (`-2`)** | Global hide/show of touch controls; button remains visible; joystick/drawers hideable (`ControlButton.java:209-211`; `ControlLayout.java:237-257`; `ControlInterface.java:84`). | Token `action:pojav.toggle_controls` (`custom.rs:8,50,503-513`); `controls_hidden` hides built-ins and customs except toggle/VMouse (`touch.rs:220,477,619,388`; `custom.rs:407-411,427,447,807`; `touch_ui.rs:1460-1474`); wired in game/menu dispatch (`android_input.rs:249-254`; `startup_menu.rs:1054-1059`). | **Have/Partial**: implemented in WIP. Hidden state not persisted; `reset_controls_hidden` defined (`touch.rs:1268-1270`) but currently unused → verify it is called on screen/state transitions as needed. No built-in GUI visibility control (`action:key.toggleGui` is a different F1 action). |
-| **Menu action (`-9`)** | Notify app menu listener → open navigation drawer; hides pull button when layout has menu button (`ControlButton.java:236-238`; `ControlLayout.java:443-458`; `MainActivity.java:241,519-522`). | Current mapping `-9 → key.keyboard.escape` (`pojav/keys.rs:41`), dispatch as Esc; editor does not list an app-menu token; no app navigation drawer action token in `keybinds::MAPPINGS`; Horizon has floating menu button/gesture (`touch_ui.rs`) separate. | **Missing**: add dedicated token (e.g. `action:pojav.app_menu`) handled by Android launcher/game to open/close the launcher menu or in-game pause equivalent; keep `-9` distinct from GLFW 256 on export; do not collapse to Escape. |
-| **Virtual mouse / buttons / scroll** | `-3` LMB, `-4` RMB, `-6` MMB send GLFW mouse buttons; `-5` toggles Touchpad only when not grabbing; `-7/-8` scroll up/down on release (`ControlButton.java:203-240`; `MainActivity.java:419-425`). | Tokens `key.mouse.left/right/middle`, `mouse.virtual.toggle`, `mouse.scroll.up/down`; dispatch (`android_input.rs:357-401`); virtual pointer visibility/relative touch/click/press/release (`touch_ui.rs:415,557-603,684-809`); hotbar scroll handling (`android_input.rs:366-376`); startup menu dispatch (`startup_menu.rs:1061-1100`). | **Partial**: `-5` semantics differ (in-game toggle + persistence vs Pojav non-grab-only); scroll fires on down not release and selects hotbar slot instead of sending scroll wheel event (no `sendScroll` equivalent); MMB/scroll in menus limited (`startup_menu.rs:1093` only L/R; custom LMB/RMB in menu uses menu cursor not stored pointer location); `mouse.virtual.toggle` button does not latch visual state except `key == "mouse.virtual.toggle"` highlight (`touch_ui.rs:1580-1582`). |
-| **Dynamic expressions** | `${...}` substitution + exp4j; vars in px, `dp()`/`px()`, full exp4j functions/constants; runtime error crashes evaluation (`ControlData.java:188-256,290-305`; `JSONUtils.java:13-18`). | Safe parser/evaluator (`pojav/expr.rs`), import uses dp vars (`pojav.rs:879-947`), placeholder-free `Vars`, subset of functions (`expr.rs:366-447`), length/depth limits. | **Partial**: Horizon vars are in dp (bare numeric constants off by density vs Pojav); margin not int-truncated px; missing inverse/hyperbolic/log/exp/signum/cbrt functions and constants; Pojav numeric string formatting in generated expressions may use scientific notation accepted by exp4j but parser coverage should be validated. Consider evaluating in px with `density` and exposing `dp`/`px` to be exact, or document dp semantics. Also add friendly skip/report on expression errors (already reports via `report.skipped`, `pojav.rs:1200-1225`). |
-| **scaledAt / preferred_scale** | File `scaledAt` scales stored dp by `PREF_BUTTONSIZE/scaledAt` once in `preProcessProperties`; then layout `scaledAt` is overwritten to `PREF_BUTTONSIZE`; stroke uses `PREF_BUTTONSIZE/100` (`ControlInterface.java:78-87`; `ControlLayout.java:123`; `ControlInterface.java:118`). | Import computes `s=preferred_scale/scaledAt`, evaluates geometry with scaled dp, sets `stroke_size = strokeWidth * preferred_scale/100`; defaults `preferred_scale=100` (`pojav.rs:36-60,879-947,1031-1047,1185-1195`). Import sets `settings.button_scale` untouched (1.0); export writes `scaledAt=preferred_scale` (`pojav.rs:1463-1535`). | **Have/Partial**: matches for variable-based dynamic expressions and dimensions. Does not store original `scaledAt` in Horizon Settings (so export cannot reproduce original `scaledAt`, only `preferred_scale`); `preferred_scale` for Android imports should use actual `PREF_BUTTONSIZE`/display density, but `Settings::detect_and_import_preset` calls `ImportOptions::default()` hardcoded 2400×1080@3×100 (`layout.rs:1553-1557`) → runtime layout may be scaled differently on the real device; `export_pojav_layout` also uses hardcoded defaults (`layout.rs:1526-1528`). Need plumb real viewport/density/preference or store normalized factors. |
-| **Export / round-trip** | `save()` writes Gson v8 pretty JSON with all non-transient fields (`CustomControls.java:64-69`). | `export_layout` best-effort Settings → v8 value (`pojav.rs:1463-1535`): custom buttons of current mode → `mControlDataList`, visible Move → one `mJoystickDataList`, no drawers; dynamic positions emitted as left- or right-anchored formulas (`pojav.rs:1404-1459`); `export_pojav_layout` API (`layout.rs:1526-1528`). Android export UI still serializes Horizon JSON only (`launcher_pages.rs:7392-7420` → `documents::begin_control_export`) and imports via `detect_and_import_preset` (`documents.rs:281-317`; `layout.rs:1532-1649`). | **WIP/Missing**: export is not exposed in UI and has no `ImportOptions` from device geometry (hardcoded defaults); loses Pojav drawers, expression text, shape/icon/shadow/on_* colors, extra joysticks; imports with `sanitize` deliberately skipped for Pojav (`layout.rs:1630-1634`) to preserve action tokens; `Settings::sanitize` normally validates tokens and clears MCPE extras. Round-trip is semantic (for default landscape and clamps), not byte-identical; `key.keyboard.escape` ↔ `-9` is ambiguous. Add UI export action, preserve original Pojav fields/unknown tokens where feasible, and add round-trip fixture tests. |
-| **Omitted-field defaults** (cross-cutting) | Gson bypasses constructors: missing fields read `0/false/null` (§1.1); constructors' defaults only apply when objects are created in Java (new button, v1 conversion). | serde defaults in `pojav.rs:81-107,225-271` reconstruct constructor defaults (`name="button"`, `opacity=1`, `bgColor=0x4D000000`, stroke white, `displayInGame/Menu=true`, `width/height=50`, `scaledAt=100`, `orientation=LEFT`). String/number coercions are permissive. | **Divergence** only for hand-edited files lacking fields. Decide whether to mirror Gson JVM defaults strictly (would drop buttons with missing width/height via sanitizer, opacity 0, etc.) or keep forgiving defaults and document the deviation. For 1:1 fidelity, mirror Pojav for v8 (missing numeric = 0, missing bool = false, missing width/height → sanitized away) while keeping constructor defaults for generated/exports. |
-| **Import/export preset plumbing** | Pojav control files stored in game home `controlmap/*.json`; `CTRLDEF_FILE = DIR_GAME_HOME + "/controlmap/default.json"` (`Tools.java:134-135,202-203`). | `detect_and_import_preset` detects Pojav (`layout.rs:1550-1578`), saves into `controls/goycontrol/<id>.json` and `horizon-touch.json`; imports use default options (`layout.rs:1553-1557`). UI import via Android document picker/import flow (`documents.rs:281-317`; `launcher_pages.rs:7439`). | **WIP**: plumb real screen metrics and `preferred_scale`; show import report (skipped count only currently summarized in description, `layout.rs:1571-1577`); add export-to-Pojav action. |
+| Area | Pojav behavior | Galaxy Launcher implementation |
+|---|---|---|
+| **Schema v8** | `CustomControls` + `ControlData`, `ControlJoystickData`, `ControlDrawerData` | Full field names/types in `touch/pojav.rs`. Raw JSON objects are kept per button, drawer main/child and joystick plus unknown top-level fields, and export rewrites only fields whose live values changed. |
+| **Legacy v1–v7** | `LayoutConverter.java` | v1, v2, v3–v5 and v6–v7 conversions mirror `LayoutConverter`: modifier packing, transparency/opacity, x/y fallback, stroke percent conversion, joystick height rewrite, dynamic expression substitution. |
+| **Expressions** | `${...}` substitution + exp4j in physical px; `dp()`/`px()`; integer-truncated margin | Safe evaluator in `pojav/expr.rs` with Pojav px units, `${margin}` truncation, full exp4j function/constant set. Errors are reported as skipped elements. |
+| **Keys & macros** | GLFW keycodes `>=0`; specials `-1..-9`; up to 4 keycodes in order | Full `LwjglGlfwKeycode` table in `pojav/keys.rs` (World 2/F25 unknown), four keycodes preserved per button, `-9` has its own `action:pojav.app_menu` token distinct from GLFW Escape 256. |
+| **Button rendering** | GradientDrawable fill/stroke/corner radius; View alpha; TextView uppercase white 14sp, 4px padding, centered, no shadow; overlay drawn after text (non-toggle pressed white alpha 60, toggle `#FF80CBC4` alpha 128) | `touch_ui.rs` `draw_pojav_button` reproduces fill, integer-truncated stroke px, corner percentage, opacity, padding, multiline uppercase wrapping and post-text overlay. Uses the bundled Monocraft Regular face, which carries the symbol coverage of the imported layouts. |
+| **Touch / toggle / swipe** | Non-toggle sends on down/up; toggle toggles and sends on up; swipe-off releases/toggles; re-entry re-presses only non-toggle; slide-through releases the prior target and presses the first swipeable control under the finger | Implemented in `touch/custom.rs` with ref-counted holds and synthetic slide keys. Non-swipeable buttons keep their hold until release. |
+| **Pass-through** | `passThruEnabled` forwards moves/up to game surface | Supported for Pojav buttons in gameplay (not menus). |
+| **Drawers** | Main toggles children on ACTION_UP, emits no keys; non-FREE children inherit parent size and align by `(i+1)*(size+2dp)`; FREE children keep own geometry | Native drawer groups (`DrawerLink`): runtime open/close, collapsed children hidden, aligned runtime geometry, FREE independence, export reconstructs hierarchy/orientation/children. |
+| **Joysticks** | Any number; square `min(w,h)` view; deadzone 35; 8-way W/A/S/D key events; 60dp forward lock → LControl; `absolute` fixed center vs touch-down anchor; border/background/black knob | Every joystick is kept in `Settings.pojav_joysticks` with its own placement, style, forward-lock/absolute flags and raw metadata. Runtime emits discrete WASD edges, forward lock holds LControl, supports one pointer per joystick and matches JoystickView 1.14 radii/lock center/knob positions. Drawn underneath imported buttons like Pojav view order. |
+| **Special actions** | `-1` keyboard, `-2` toggle controls, `-3/-4/-6` mouse buttons, `-5` virtual mouse, `-7/-8` scroll on release, `-9` app menu | All mapped. `-1` toggles the Android IME (hide if active, otherwise show); `-2` hides/shows controls while keeping `-2`/`-5` buttons reachable; `-5` toggles virtual mouse; `-7/-8` fire on release; `-9` opens the in-game floating menu. |
+| **Visibility** | `displayInGame`/`displayInMenu`, global `setControlVisible` | Imported buttons/joysticks honor both flags (drawer children inherit the drawer main's flags). Global hide is runtime state `controls_hidden`. |
+| **Device metrics** | Pojav evaluates on the current display in px/dp | Android import/export use `display_size_px()` (landscape `max×min`), `display_density()`, `preferred_scale = 100`, `margin_dp = 2` via `documents::pojav_layout_options()`. |
+| **Export UI** | `CustomControls.save()` writes v8 JSON | Settings > Controls has "Export PojavControl Profile"; it loads `horizon-touch.json` and writes v8 JSON using `export_layout` + device options. Unchanged controls, drawers, joysticks and top-level extras round-trip from their raw JSON; edited fields are rewritten without clamps. |
 
 ---
 
-## 6. Recommended Data Model Additions & Implementation Checklist
+## 6. Implementation map
 
-### 6.1 Recommended model additions
-
-These are proposals to close the gaps above without breaking existing Horizon presets. Use `#[serde(default)]` and keep MCPE output unchanged.
-
-1. **Layout provenance / Pojav round-trip metadata** on `Settings` (optional, skipped when None):
-   ```rust
-   #[serde(default, skip_serializing_if = "Option::is_none")]
-   pub pojav_source: Option<PojavSourceMeta>,
-   pub struct PojavSourceMeta {
-       pub version: i32,              // original schema version
-       pub scaled_at: f32,            // original file scaledAt
-       pub preferred_scale: f32,      // PREF_BUTTONSIZE used for import
-       pub viewport_w_px: f32,
-       pub viewport_h_px: f32,
-       pub density: f32,
-       pub margin_dp: f32,
-       pub raw_dynamic_x: String,     // per-button overrides ideally live on CustomButton/Placement
-       pub raw_dynamic_y: String,
-   }
-   ```
-   Better per-button: add optional `#[serde(default, skip_serializing_if = "Option::is_none")] pub pojav: Option<PojavButtonMeta>` to `CustomButton` and `Placement`, holding `raw_dynamic_x/y`, `raw_width_dp/height_dp`, `name`, `shape/icon` loss flags.
-
-2. **Drawer support** (new model; preserves hierarchy instead of flattening):
-   ```rust
-   #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-   pub struct TouchDrawer {
-       pub properties: Placement,                      // main button placement
-       #[serde(default)] pub label: String,
-       #[serde(default)] pub orientation: DrawerOrientation, // Down/Left/Up/Right/Free
-       #[serde(default)] pub button_properties: Vec<CustomButton>,
-       #[serde(default)] pub open_by_default: bool,   // Pojav default false
-       #[serde(default = "default_true")] pub visible_in_game: bool,
-       #[serde(default)] pub visible_in_menu: bool,
-   }
-   #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-   #[serde(rename_all = "kebab-case")]
-   pub enum DrawerOrientation { Down, #[default] Left, Up, Right, Free }
-   ```
-   Add `#[serde(default)] pub drawers: Vec<TouchDrawer>` to `Settings`; runtime toggles an `open` bit per drawer, aligns/constrains sub-buttons for non-FREE using `margin_dp = 2`, renders collapsed children hidden, and lets FREE children behave like normal custom buttons. If full runtime drawers are too large, at minimum add `#[serde(default)] pub drawer_group: Option<DrawerGroupMeta>` to `CustomButton`/`Placement` so export can reconstruct drawers even if runtime flattens.
-
-3. **Structured dynamic position** on `Placement` (optional):
-   ```rust
-   #[serde(default, skip_serializing_if = "Option::is_none")]
-   pub dynamic: Option<DynamicPlacement>,
-   pub struct DynamicPlacement {
-       pub x_expr: String,
-       pub y_expr: String,
-       pub unit: DynamicUnit, // Px (Pojav exact) or Dp
-   }
-   ```
-   Runtime normally uses normalized `center`/`size`; keep `dynamic` for re-evaluating on orientation/viewport changes and round-trip export. Alternatively evaluate at import only and store raw expressions in metadata.
-
-4. **Joystick fidelity** on `JoystickStyle` / `Settings`:
-   ```rust
-   // JoystickStyle:
-   #[serde(default = "default_joystick_deadzone")]
-   pub deadzone_percent: f32,          // Pojav 35.0 (percent of radius)
-   #[serde(default)]
-   pub forward_lock: bool,             // already exists as Settings.sprint_with_joystick; keep both in sync
-   #[serde(default = "default_forward_lock_dp")]
-   pub forward_lock_distance_dp: f32,  // Pojav 60.0
-   #[serde(default)]
-   pub forward_lock_key: Option<String>, // default "key.keyboard.left.control"
-   #[serde(default)]
-   pub discrete_directions: bool,      // Pojav key-event mode: W/A/S/D 8-way
-   #[serde(default)]
-   pub absolute: bool,                 // Pojav setFixedCenter
-   ```
-   Or add `Settings.joysticks: Vec<JoystickConfig>` with `placement: Placement`, `style: JoystickStyle`, `absolute`, `forward_lock`, `deadzone_percent`, `forward_lock_distance_dp`, `keycodes: [String; 4]` to support multiple joysticks. Keep `Control::Move` as the first joystick for compatibility.
-
-5. **Visibility/global state**: persist `controls_hidden` only if Pojav menu-state continuity across relaunch is desired (Pojav does not persist `isHideable`/mVisible, so usually runtime-only is correct); ensure `reset_controls_hidden()` is called when layout loads/changes/editor opens.
-
-6. **App menu action token**: add `action:pojav.app_menu` (and friendly label/icon) to `CustomButton::valid_token` (`custom.rs:40-55`), editor token list (`touch_ui.rs:1132-1161`), in-game dispatch (`android_input.rs:240-254`), menu/launcher dispatch (`startup_menu.rs:1042-1059`), and map Pojav `-9` ↔ that token in `pojav/keys.rs:31-42,198-216` (never to `key.keyboard.escape`). Route to launcher drawer/navigation as appropriate; if unavailable in-game, at least invoke the in-game equivalent pause/menu consistently.
-
-7. **Keycode/macro semantics metadata**:
-   - Preserve original keycodes including duplicates/order for round-trip: optional `#[serde(default)] pub pojav_keycodes: Option<[i32; 4]>` on `CustomButton` (serde `Option<[i32;4]>` needs custom skip; use `Vec<i32>` or `[i32;0]`? simplest `Option<Vec<i32>>`).
-   - Add `#[serde(default)] pub held_modifiers: Vec<String>` or ensure macro modifier tokens update `physical_keys`/mod state exactly like Pojav `CallbackBridge.setModifiers`.
-   - `CustomButton::keycodes` import should not drop zero slots with special meanings; current `second_key=""` for unknown loses distinction between `0` and omitted, acceptable if raw metadata kept.
-
-8. **Import/export options plumbing**:
-   ```rust
-   pub struct ImportOptions { ... } // already exists; expose Default but pass real values:
-   // Android: width_px/height_px = physical display, density = DisplayMetrics.density,
-   // preferred_scale = PREF_BUTTONSIZE, margin_dp = 2.0.
-   ```
-   Store options used in `PojavSourceMeta`; for `export_pojav_layout` accept `ImportOptions` from caller (currently `layout.rs:1526-1528` hardcodes default). Add Android UI action to export current preset as PojavControl JSON (`begin_control_export`) alongside Horizon JSON export (`launcher_pages.rs:7392-7420`).
-
-9. **Expression engine parity**:
-   - Evaluate in **px** to match Pojav exactly: `Vars` with px values (`screen_width = width_px`, `width = w_dp*density`, `margin = (dp_to_px(2.0)) as i32 as f32`, `right = width_px - width_px_scaled`, etc.) and return px; convert to dp by `/ density` for placement. Alternatively keep dp but add explicit note and support px constants.
-   - Add missing exp4j functions/constants: `asin`, `acos`, `atan`, `atan2`, `sinh`, `cosh`, `tanh`, `log`/`ln`, `log10`, `log2`, `exp`, `signum`, `cbrt`, `pi`, `π`, `e`, `φ`; preserve error reporting.
-   - Support `${...}` placeholder substitution if evaluating raw exported expressions in UI/tests, or keep Vars substitution and test equivalence.
-
-10. **Omitted-field default policy**: If strict Pojav fidelity is required, replace serde constructor-default attributes with zero/false/null defaults for v8 parsing (matching Gson) while applying constructor defaults only when editing/new buttons/exporting. At minimum add a documented compatibility flag/test. For v1 use explicit constructor defaults + overwrite as in `LayoutConverter`.
-
-### 6.2 Implementation checklist
-
-- [ ] **Schema/fixtures**: Add JSON fixtures for v8 full, v8 minimal/omitted fields, v8 string-vs-number variants, v1, v2, v3, v4, v5, v6, v7, drawers (all orientations + FREE), joystick (absolute/forwardLock, height>width), specials -1..-9.
-- [ ] **Conversion parity**: Unit tests comparing Horizon import against expected v8-equivalent conversions for every legacy version, including:
-  - v1 `transparency`→`opacity`, `holdShift/Ctrl/Alt`+`keycode` array order, `isRound`→35%, px→dp width/height, x/y fallback, `scaledAt`.
-  - v2 control/drawer x/y fallback, stroke conversion formula with Java `(int)` truncation, drawer sub stroke using parent width, `version=8`/converted result.
-  - v3–v5 stroke conversion (same formula).
-  - v6–v7 joystick height ratio formula and square size.
-  - Sanitizer zero width/height and `"Infinity"` removal; `NaN`/negative behavior documented.
-- [ ] **Scaling tests**: `scaledAt` 100 vs 150, `preferred_scale` 100 vs 150/200/250, density 2/3/4, landscape 2400×1080 → verify normalized placement and pixel rect via `Placement::rect(aspect)` equal Pojav's scaled px geometry. Fix `detect_and_import_preset` to pass real device metrics.
-- [ ] **Dynamic expression tests**: All vars (`top,left,right,bottom,width,height,screen_width,screen_height,margin,preferred_scale`), `dp()`/`px()`, precedence, unary, power, functions/constants; px-vs-dp constant test (`"${width} + 10"` and `"100"`); margin truncation; error handling.
-- [ ] **Keys**: Exhaustive GLFW table round-trip test (`pojav/keys.rs:368-406`), all specials -1..-9 table with -9 dedicated app-menu token, export inverse mapping (escape ambiguity eliminated), World2/F25 unknown behavior, unknown negative/0 handling.
-- [ ] **Macros/toggle/swipe/passthrough**: Tests for 4-key simultaneous press/release, modifier keys, per-index toggle isolation, swipe on/off including toggle behavior, passthrough look + key hold in game and menus, ref-counting across overlapping buttons.
-- [ ] **Visibility**: Tests for `displayInGame`/`displayInMenu` across gameplay/menus/inventory, `controls_hidden` with non-hideable toggle/virtualmouse, editor always visible, state resets, and built-in/global visibility AND semantics.
-- [ ] **Colors/stroke/roundness/opacity**: Verify signed int → u32 conversion (negative values), ARGB alpha × opacity result, stroke percent→dp including truncation and layout scale, corner percent→dp and clamp 50, round-trip tolerances and documentation of clamping/lost fields.
-- [ ] **Drawers**: Add runtime drawer model/widget if pursuing parity: initial collapsed state, tap main toggles sub-buttons, non-FREE alignment/size and margin=2dp, FREE independence, visibility inheritance, editor behavior; if flattening retained, ensure export can reconstruct and sub-button cap doesn't silently lose data (report skipped overflow).
-- [ ] **Joystick**: Multiple joystick handling or explicit report; `absolute` fixed-center vs follow-finger zone parity; deadzone 35%; forwardLock 60dp and `LEFT_CONTROL` event vs analog sprint; discrete 8-direction key output option; visual style parity.
-- [ ] **Special actions**: `-1` keyboard toggle behavior; `-2` controls hidden including reset on state changes; `-5` virtual mouse grabbing rule and persistence; `-7/-8` release timing and scroll delivery; `-9` app menu token and UI.
-- [ ] **Export/round-trip**: Expose Pojav export in Android UI with real `ImportOptions`; preserve raw expressions/names/keycodes/drawers/colors; round-trip test v8 → Settings → export → import → compare semantics (normalized placement, tokens, flags); ensure no sanitize stripping Pojav action tokens on import path while still validating user-created presets.
-- [ ] **Import report/UI**: Surface skipped items/notes (expression errors, clamped values, extra joysticks, button limit) beyond a count; test filename/preset naming.
-- [ ] **Docs**: Keep this document updated with implementation status and any deliberate compatibility deviations; confirm only `docs/pojav-control-schema.md` was created/modified by this research task.
+- **Schema / import / export:** `crates/horizon-client-render/src/touch/pojav.rs`, `touch/pojav/keys.rs`, `touch/pojav/expr.rs`.
+- **Settings metadata:** `touch/layout.rs`: `PojavStyle { enabled, corner_percent }` on `Placement`; `PojavLayoutMeta`, `PojavControlSnapshot`, `PojavButtonMeta`, `PojavJoystickMeta`, `PojavJoystick` on `Settings`. Pojav placements bypass normal geometry clamping in `Placement::sanitize` and `TouchControls::fit_placement`.
+- **Runtime:** `touch/custom.rs` (Pojav buttons, drawers, all joysticks, slide-through, specials) and `touch.rs` (finger state, hit testing, clearing).
+- **Rendering:** `crates/horizon-client/src/touch_ui.rs` (`draw_pojav_button`, `draw_pojav_joystick`, `wrap_pojav_label`) and `ui_theme.rs` (`text_line_plain`, `android_dpi`).
+- **Editor:** extra buttons are unlimited; openness/roundness slider edits update `pojav.corner_percent`; imported joysticks are shown for reference and edited through their own Pojav fields/export.
+- **Action dispatch:** `game/android_input.rs`, `game/startup_menu.rs`, `game.rs` handle `action:pojav.keyboard`, `action:pojav.toggle_controls` and `action:pojav.app_menu`.
 
 ---
 
-## 7. Implementation status in Galaxy Launcher
+## 7. Known deviations
 
-The reference implementation in this branch (`crates/horizon-client-render/src/touch/pojav.rs`, `pojav/keys.rs`, `pojav/expr.rs`, `touch/custom.rs`, `touch/layout.rs`) covers:
-
-- **Schema:** PojavLauncher v8 structs with exact JSON field names, plus v1, v2, v3–v5 and v6–v7 conversion (modifier key packing, transparency/opacity, x/y fallback, stroke percent conversion, joystick height rewrite, dynamic expression substitution). Unknown extra JSON fields are ignored.
-- **Expressions:** safe evaluator with `${...}` variables, `+ - * / % ^`, unary ops, parentheses, `dp`/`px`, exp4j function set (`abs sqrt sin cos tan asin acos atan atan2 sinh cosh tanh log log10 log2 ln exp round floor ceil signum cbrt min max pow`) and constants (`pi`, `π`, `e`, `φ`). Evaluation uses Pojav's px unit semantics with integer-truncated `${margin}`; results are converted to Horizon's normalized placement.
-- **Keys:** all GLFW keycodes in `LwjglGlfwKeycode` mapped to Horizon input tokens (World 2 and F25 have no Horizon token and map to `key.keyboard.unknown`), plus special codes `-1..-9` mapped as described in §4. Four keycodes per button are preserved as a macro.
-- **Buttons:** colors (ARGB), opacity, stroke, corner radius, toggle, swipeable, pass-through, `displayInGame`/`displayInMenu`, and four-key macros map to Galaxy Touch `Placement`/`CustomButton` fields.
-- **Drawers:** imported as native Galaxy Touch drawer groups (`DrawerLink` metadata on `CustomButton`): main button toggles open/closed and emits no keys, aligned children follow the main button with normalized offsets, FREE children keep their own geometry, and children are hidden from drawing/hit-testing until opened. Drawer hierarchy/orientation/children are reconstructed by `export_layout`.
-- **Joysticks:** the first joystick maps to the built-in movement control, with `absolute` → fixed center (`AbsoluteFixed`) and `forwardLock` → `sprint_with_joystick`; style colors/stroke/opacity/roundness are applied.
-- **Runtime actions:** `-1` opens the keyboard path, `-2` toggles global touch-control visibility while keeping the toggle button reachable, `-3/-4/-6` are mouse buttons, `-5` toggles the virtual mouse, `-7/-8` are scroll up/down (menu wheel events too), `-9` maps to Escape/pause. Mouse/scroll tokens also dispatch from the floating custom-input picker.
-- **Device metrics:** Android control import passes the device's physical landscape size (`max(width,height) × min(width,height)` px) and display density, with `preferred_scale = 100`, `margin_dp = 2`.
-
-Known deviations / limits:
-
-- `-9` (`SPECIALBTN_MENU`) maps to Escape/pause rather than a Pojav navigation drawer, which Galaxy Launcher does not expose in-game.
-- `-1` opens chat with the system keyboard in-game (or the focused text field in menus) instead of toggling a raw-keystroke IME overlay; tapping it again does not close the keyboard.
-- Only the first joystick is mapped; extra joysticks and buttons beyond the 32 custom-button limit are skipped and reported. The movement joystick drives Horizon's analog left-stick state rather than Pojav's discrete 8-direction key events.
-- Placements are clamped to Horizon's normalized ranges (`0.025..0.975` center, `0.045..0.45` size, `0.4..3.2` width ratio) with notes in the import report. Pojav's `scaledAt`, raw expression strings and unknown extension fields are not stored for byte-identical round-trips.
-- Omitted v8 fields use Java constructor defaults (forgiving) rather than exact Gson zero/null values; malformed entries are reported as skipped.
-- Pojav swipe-off behavior differs slightly: Horizon can also trigger a swipeable button when a finger slides onto it from elsewhere; swiping off releases the key but does not toggle `isToggle` state.
-- `export_layout` / `Settings::export_pojav_layout` exist and round-trip drawers/buttons/joystick, but the Android UI currently exports Horizon JSON presets only. The exported `scaledAt` is `preferred_scale`, not the original file's value.
-- Non-Free drawer children derive geometry from the main button; in the editor they move by dragging (adjusting their offset), but size/ratio controls on them are ignored at runtime.
+- Missing v8 fields use Pojav constructor-style defaults (`opacity=1`, `bgColor=0x4D000000`, white stroke, `displayInGame/Menu=true`, `width/height=50`) instead of raw Gson zero/null values. Real layouts written by Pojav include all fields, so exported files are unaffected.
+- Imported button labels use Galaxy Launcher's bundled Monocraft Regular face (covers the layout symbols) rather than Android's system Roboto with fallback fonts.
+- Placements are stored normalized to the importing viewport. On the same device sizing is exact; changing resolution/orientation does not re-evaluate the original `${...}` expressions until the control is edited and exported (then it is regenerated from the current placement).
+- Slide-through matches `ControlLayout.onTouch` order and swipeable behavior, but only considers currently visible/swipeable controls rather than GONE Android views.
+- Open non-FREE drawer sub-buttons are interactive in Galaxy Launcher; upstream Pojav's `ControlSubButton.onTouchEvent` currently only routes non-FREE sub-buttons to long-click.
+- `controls_hidden` is runtime-only (as in Pojav, it is not written to the layout file).
+- `-9` opens Galaxy Launcher's floating menu rather than Pojav's navigation drawer.

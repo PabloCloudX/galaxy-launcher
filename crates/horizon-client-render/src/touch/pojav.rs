@@ -23,7 +23,6 @@ pub mod keys;
 
 const DEFAULT_BG_COLOR: i32 = 0x4D00_0000;
 const DEFAULT_STROKE_COLOR: i32 = -1; // 0xFFFFFFFF
-const MAX_HORIZON_CUSTOM_BUTTONS: usize = 32;
 
 const GLFW_KEY_LEFT_SHIFT: i32 = 340;
 const GLFW_KEY_LEFT_CONTROL: i32 = 341;
@@ -268,6 +267,9 @@ pub struct ControlData {
     pub width: f32,
     #[serde(rename = "height", default = "default_control_size")]
     pub height: f32,
+    /// Original JSON object when parsed from a v8 file, preserved for lossless export.
+    #[serde(skip)]
+    pub raw_json: Option<Value>,
 }
 
 impl Default for ControlData {
@@ -289,6 +291,7 @@ impl Default for ControlData {
             display_in_menu: true,
             width: 50.0,
             height: 50.0,
+            raw_json: None,
         }
     }
 }
@@ -301,6 +304,8 @@ pub struct ControlJoystickData {
     pub forward_lock: bool,
     #[serde(rename = "absolute", default)]
     pub absolute: bool,
+    #[serde(skip)]
+    pub raw_json: Option<Value>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -522,6 +527,43 @@ fn detect_version(
 fn parse_controls(value: &Value, file_name: &str) -> Result<CustomControls, String> {
     serde_json::from_value::<CustomControls>(value.clone())
         .map_err(|e| format!("{file_name}: invalid PojavControl layout: {e}"))
+}
+
+fn attach_raw_json(layout: &mut CustomControls, value: &Value) {
+    let Some(obj) = value.as_object() else {
+        return;
+    };
+    if let Some(raw) = obj.get("mControlDataList").and_then(Value::as_array) {
+        for (control, raw) in layout.control_data_list.iter_mut().zip(raw) {
+            if raw.is_object() {
+                control.raw_json = Some(raw.clone());
+            }
+        }
+    }
+    if let Some(raw) = obj.get("mDrawerDataList").and_then(Value::as_array) {
+        for (drawer, raw) in layout.drawer_data_list.iter_mut().zip(raw) {
+            if let Some(props) = raw.get("properties")
+                && props.is_object()
+            {
+                drawer.properties.raw_json = Some(props.clone());
+            }
+            if let Some(subs) = raw.get("buttonProperties").and_then(Value::as_array) {
+                for (sub, raw_sub) in drawer.button_properties.iter_mut().zip(subs) {
+                    if raw_sub.is_object() {
+                        sub.raw_json = Some(raw_sub.clone());
+                    }
+                }
+            }
+        }
+    }
+    if let Some(raw) = obj.get("mJoystickDataList").and_then(Value::as_array) {
+        for (joystick, raw) in layout.joystick_data_list.iter_mut().zip(raw) {
+            if raw.is_object() {
+                joystick.raw_json = Some(raw.clone());
+                joystick.control.raw_json = Some(raw.clone());
+            }
+        }
+    }
 }
 
 fn map_get_string(obj: &serde_json::Map<String, Value>, key: &str) -> Option<String> {
@@ -851,6 +893,7 @@ pub fn import_layout(
         .ok_or_else(|| format!("{file_name}: layout root must be a JSON object"))?;
     let format_version = detect_version(obj, file_name)?;
 
+    let mut layout_meta: Option<crate::touch::layout::PojavLayoutMeta> = None;
     let mut layout = match format_version {
         1 => convert_v1_layout(&value, options)
             .map_err(|e| format!("{file_name}: {e}"))?,
@@ -869,6 +912,26 @@ pub fn import_layout(
         }
         8 => {
             let mut layout = parse_controls(&value, file_name)?;
+            attach_raw_json(&mut layout, &value);
+            let mut extra = serde_json::Map::new();
+            for (key, raw) in obj {
+                if !matches!(
+                    key.as_str(),
+                    "version"
+                        | "scaledAt"
+                        | "mControlDataList"
+                        | "mDrawerDataList"
+                        | "mJoystickDataList"
+                ) {
+                    extra.insert(key.clone(), raw.clone());
+                }
+            }
+            let (_, screen_h_dp) = screen_size_dp(options);
+            layout_meta = Some(crate::touch::layout::PojavLayoutMeta {
+                scaled_at: layout.scaled_at,
+                screen_height_dp: screen_h_dp,
+                extra,
+            });
             layout.version = 8;
             layout
         }
@@ -888,8 +951,17 @@ pub fn import_layout(
             "Converted legacy PojavControl layout v{format_version} to v8 semantics."
         ));
     }
+    let (_, screen_h_dp_meta) = screen_size_dp(options);
+    if layout_meta.is_none() {
+        layout_meta = Some(crate::touch::layout::PojavLayoutMeta {
+            scaled_at: layout.scaled_at,
+            screen_height_dp: screen_h_dp_meta,
+            extra: serde_json::Map::new(),
+        });
+    }
     sanitize_layout_with_report(&mut layout, &mut report);
-    let settings = convert_layout_to_settings(layout, options, &mut report);
+    let mut settings = convert_layout_to_settings(layout, options, &mut report);
+    settings.pojav_layout = layout_meta;
     Ok(ImportedPojav { settings, report })
 }
 
@@ -983,30 +1055,6 @@ fn evaluate_geometry(
     Ok([x_dp, y_dp, width_dp, height_dp])
 }
 
-fn clamp_with_note(
-    report: &mut ImportReport,
-    label: &str,
-    field: &str,
-    raw: f32,
-    min: f32,
-    max: f32,
-    fallback: f32,
-) -> f32 {
-    if !raw.is_finite() {
-        report.notes.push(format!(
-            "button '{label}': {field} is non-finite; using {fallback:.4}"
-        ));
-        return fallback;
-    }
-    let clamped = raw.clamp(min, max);
-    if (clamped - raw).abs() > 1e-5 {
-        report.notes.push(format!(
-            "button '{label}': {field} clamped from {raw:.4} to {clamped:.4} (Galaxy range {min}..{max})"
-        ));
-    }
-    clamped
-}
-
 #[allow(clippy::too_many_arguments)]
 fn placement_from_control(
     control: &ControlData,
@@ -1032,28 +1080,23 @@ fn placement_from_control(
     let size_raw = h_dp / screen_h;
     let width_ratio_raw = w_dp / h_dp;
 
-    let center_x = clamp_with_note(report, label, "center X", center_x_raw, 0.025, 0.975, 0.5);
-    let center_y = clamp_with_note(report, label, "center Y", center_y_raw, 0.025, 0.975, 0.5);
-    let size = clamp_with_note(report, label, "size", size_raw, 0.045, 0.45, 0.15);
-    let width_ratio = clamp_with_note(
-        report,
-        label,
-        "width_ratio",
-        width_ratio_raw,
-        0.4,
-        3.2,
-        1.0,
-    );
+    let finite_or = |report: &mut ImportReport, field: &str, raw: f32, fallback: f32| -> f32 {
+        if raw.is_finite() {
+            raw
+        } else {
+            report.notes.push(format!(
+                "button '{label}': {field} is non-finite; using {fallback:.4}"
+            ));
+            fallback
+        }
+    };
+    let center_x = finite_or(report, "center X", center_x_raw, 0.5);
+    let center_y = finite_or(report, "center Y", center_y_raw, 0.5);
+    let size = finite_or(report, "size", size_raw, 0.15);
+    let width_ratio = finite_or(report, "width_ratio", width_ratio_raw, 1.0);
 
     let opacity = if control.opacity.is_finite() {
-        let clamped = control.opacity.clamp(0.0, 1.0);
-        if (clamped - control.opacity).abs() > 1e-5 {
-            report.notes.push(format!(
-                "button '{label}': opacity clamped from {:.3} to {:.3}",
-                control.opacity, clamped
-            ));
-        }
-        clamped
+        control.opacity.clamp(0.0, 1.0)
     } else {
         report
             .notes
@@ -1063,16 +1106,8 @@ fn placement_from_control(
 
     // Pojav draws strokeWidth * layoutScale / 100 dp after load; layoutScale is
     // set to preferred_scale when the layout is loaded into ControlLayout.
-    let stroke_raw = control.stroke_width * options.preferred_scale / 100.0;
-    let stroke_size = if stroke_raw.is_finite() {
-        // Clamp before formatting notes to avoid precision noise.
-        let clamped = stroke_raw.clamp(0.0, 8.0);
-        if (clamped - stroke_raw).abs() > 1e-4 {
-            report.notes.push(format!(
-                "button '{label}': stroke_size clamped from {stroke_raw:.3} to {clamped:.3} dp"
-            ));
-        }
-        clamped
+    let stroke_size = if control.stroke_width.is_finite() {
+        control.stroke_width * options.preferred_scale / 100.0
     } else {
         report
             .notes
@@ -1081,7 +1116,7 @@ fn placement_from_control(
     };
 
     let min_dim = w_dp.min(h_dp);
-    let radius_raw = if control.corner_radius.is_finite() {
+    let roundness = if control.corner_radius.is_finite() {
         (min_dim * 0.5) * (control.corner_radius / 100.0)
     } else {
         report.notes.push(format!(
@@ -1089,20 +1124,17 @@ fn placement_from_control(
         ));
         0.0
     };
-    let roundness = if radius_raw.is_finite() {
-        let clamped = radius_raw.clamp(0.0, 50.0);
-        if (clamped - radius_raw).abs() > 1e-4 {
-            report.notes.push(format!(
-                "button '{label}': roundness clamped from {radius_raw:.3} to {clamped:.3} dp"
-            ));
-        }
-        clamped
-    } else {
-        0.0
-    };
 
     let mut placement = Placement::new(center_x, center_y, size);
     placement.opacity = opacity;
+    placement.pojav = crate::touch::layout::PojavStyle {
+        enabled: true,
+        corner_percent: if control.corner_radius.is_finite() {
+            control.corner_radius
+        } else {
+            0.0
+        },
+    };
     placement.passthrough = control.pass_thru_enabled;
     placement.toggleable = control.is_toggle;
     placement.swipeable = control.is_swipeable;
@@ -1180,21 +1212,68 @@ fn make_custom_button(
         always_visible: false,
         layouts: [placement; 3],
         drawer: None,
+        pojav: None,
     }
+}
+
+fn snapshot_values(
+    label: String,
+    keys: [String; 4],
+    placement: &Placement,
+) -> crate::touch::layout::PojavControlSnapshot {
+    crate::touch::layout::PojavControlSnapshot {
+        label,
+        keys,
+        center: placement.center,
+        size: placement.size,
+        width_ratio: placement.width_ratio,
+        opacity: placement.opacity,
+        bg_color: placement.button_color,
+        stroke_color: placement.stroke_color,
+        stroke_size: placement.stroke_size,
+        roundness: placement.roundness,
+        toggleable: placement.toggleable,
+        swipeable: placement.swipeable,
+        passthrough: placement.passthrough,
+        visible_in_game: placement.visible_in_game,
+        visible_in_menu: placement.visible_in_menu,
+    }
+}
+
+fn control_snapshot(button: &CustomButton, placement: &Placement) -> crate::touch::layout::PojavControlSnapshot {
+    snapshot_values(
+        export_button_label(button),
+        [
+            button.key.clone(),
+            button.second_key.clone(),
+            button.third_key.clone(),
+            button.fourth_key.clone(),
+        ],
+        placement,
+    )
+}
+
+fn raw_control_json(control: &ControlData) -> Value {
+    control
+        .raw_json
+        .clone()
+        .unwrap_or_else(|| serde_json::to_value(control).unwrap_or_else(|_| Value::Object(Default::default())))
+}
+
+fn attach_button_meta(control: &ControlData, button: &mut CustomButton, placement: &Placement, scaled_at: f32) {
+    button.pojav = Some(crate::touch::layout::PojavButtonMeta {
+        raw: raw_control_json(control),
+        snapshot: control_snapshot(button, placement),
+        scaled_at,
+    });
 }
 
 fn push_custom_button(
     settings: &mut Settings,
-    report: &mut ImportReport,
+    _report: &mut ImportReport,
     button: CustomButton,
-    label: &str,
+    _label: &str,
 ) -> bool {
-    if settings.custom_buttons.len() >= MAX_HORIZON_CUSTOM_BUTTONS {
-        report.skipped.push(format!(
-            "button '{label}': exceeds Galaxy Touch's {MAX_HORIZON_CUSTOM_BUTTONS} custom button limit"
-        ));
-        return false;
-    }
     settings.custom_buttons.push(button);
     true
 }
@@ -1245,7 +1324,8 @@ fn convert_layout_to_settings(
                     continue;
                 }
             };
-        let button = make_custom_button(control, placement, false);
+        let mut button = make_custom_button(control, placement, false);
+        attach_button_meta(control, &mut button, &placement, layout.scaled_at);
         if push_custom_button(&mut settings, report, button, label) {
             report.mapped_buttons += 1;
         }
@@ -1287,6 +1367,7 @@ fn convert_layout_to_settings(
             index: 0,
             offset: [0.0, 0.0],
         });
+        attach_button_meta(parent, &mut main_button, &parent_placement, layout.scaled_at);
         if !push_custom_button(&mut settings, report, main_button, parent_label) {
             continue;
         }
@@ -1346,6 +1427,7 @@ fn convert_layout_to_settings(
                 index,
                 offset: drawer_offset,
             });
+            attach_button_meta(sub, &mut sub_button, &placement, layout.scaled_at);
             let _ = push_custom_button(&mut settings, report, sub_button, sub_label);
         }
         report.mapped_drawers += 1;
@@ -1357,58 +1439,71 @@ fn convert_layout_to_settings(
         );
     }
 
-    // Joysticks: the first one maps onto Horizon's built-in Move control.
+    // Joysticks: keep every Pojav joystick with its own placement, style and
+    // 8-way WASD/forward-lock runtime (Pojav supports any number of them).
+    let (_, screen_h_dp) = screen_size_dp(options);
     let joysticks = std::mem::take(&mut layout.joystick_data_list);
-    let mut joystick_placement: Option<Placement> = None;
-    if let Some(first) = joysticks.first() {
-        let label = display_name(&first.control.name, "Joystick");
-        match evaluate_geometry(&first.control, scale_factor, options) {
-            Ok(geom) => match placement_from_control(
-                &first.control,
-                geom,
-                options,
-                label,
-                None,
-                report,
-            ) {
-                Ok(placement) => {
-                    let mut style = settings.joystick_style;
-                    style.base_color = first.control.bg_color as u32;
-                    style.base_opacity = placement.opacity;
-                    style.base_stroke_color = first.control.stroke_color as u32;
-                    style.base_stroke = placement.stroke_size;
-                    style.base_roundness = placement.roundness;
-                    style.stick_color = first.control.stroke_color as u32;
-                    style.stick_stroke_color = first.control.stroke_color as u32;
-                    style.stick_stroke = placement.stroke_size;
-                    style.stick_opacity = placement.opacity;
-                    style.move_area = if first.absolute {
-                        JoystickMoveArea::AbsoluteFixed
-                    } else {
-                        JoystickMoveArea::FollowFinger
-                    };
-                    settings.joystick_style = style;
-                    settings.sprint_with_joystick = first.forward_lock;
-                    joystick_placement = Some(placement);
-                    report.mapped_joysticks += 1;
-                }
-                Err(err) => report
+    for joystick in &joysticks {
+        let label = display_name(&joystick.control.name, "Joystick");
+        let geom = match evaluate_geometry(&joystick.control, scale_factor, options) {
+            Ok(geom) => geom,
+            Err(err) => {
+                report
                     .skipped
-                    .push(format!("joystick '{label}': {err}")),
-            },
-            Err(err) => report
-                .skipped
-                .push(format!("joystick '{label}': {err}")),
-        }
-        for extra in joysticks.iter().skip(1) {
-            let label = display_name(&extra.control.name, "Joystick");
-            report.skipped.push(format!(
-                "joystick '{label}': only the first Pojav joystick is mapped to Galaxy Touch Move control"
-            ));
-        }
+                    .push(format!("joystick '{label}': {err}"));
+                continue;
+            }
+        };
+        let placement = match placement_from_control(
+            &joystick.control,
+            geom,
+            options,
+            label,
+            None,
+            report,
+        ) {
+            Ok(placement) => placement,
+            Err(err) => {
+                report
+                    .skipped
+                    .push(format!("joystick '{label}': {err}"));
+                continue;
+            }
+        };
+        let raw = joystick
+            .raw_json
+            .clone()
+            .or_else(|| joystick.control.raw_json.clone())
+            .unwrap_or_else(|| {
+                serde_json::to_value(joystick).unwrap_or_else(|_| Value::Object(Default::default()))
+            });
+        settings.pojav_joysticks.push(crate::touch::layout::PojavJoystick {
+            placement,
+            forward_lock: joystick.forward_lock,
+            absolute: joystick.absolute,
+            name: label.to_string(),
+            screen_height_dp: screen_h_dp,
+            forward_lock_norm: 60.0 / screen_h_dp.max(1.0),
+            meta: Some(crate::touch::layout::PojavJoystickMeta {
+                raw,
+                snapshot: snapshot_values(
+                    label.to_string(),
+                    [
+                        "key.keyboard.unknown".to_string(),
+                        String::new(),
+                        String::new(),
+                        String::new(),
+                    ],
+                    &placement,
+                ),
+                scaled_at: layout.scaled_at,
+            }),
+        });
+        report.mapped_joysticks += 1;
     }
 
-    // Hide/unused built-in placements; keep Move only when a joystick exists.
+    // Hide unused built-in placements: Pojav layouts are drawn exclusively from
+    // the imported custom buttons and joystick list.
     for mode in 0..3 {
         for control in Control::ALL {
             let placement = &mut settings.layouts[mode][control as usize];
@@ -1416,15 +1511,8 @@ fn convert_layout_to_settings(
             placement.visible_in_menu = false;
             placement.use_goy_style = true;
         }
-        if let Some(placement) = joystick_placement {
-            settings.layouts[mode][Control::Move as usize] = placement;
-        }
     }
-    if joystick_placement.is_some() {
-        settings.button_visibility[Control::Move as usize] = 1;
-    } else {
-        settings.button_visibility[Control::Move as usize] = 2;
-    }
+    settings.button_visibility[Control::Move as usize] = 2;
 
     settings
 }
@@ -1446,7 +1534,7 @@ fn export_stroke_width(stroke_size: f32, preferred_scale: f32) -> f32 {
         return 0.0;
     }
     // Reverse of import: stroke_size = strokeWidth * preferred_scale / 100.
-    (stroke_size.clamp(0.0, 8.0) * 100.0 / preferred_scale).max(0.0)
+    (stroke_size.max(0.0) * 100.0 / preferred_scale).max(0.0)
 }
 
 fn corner_percent_from_radius(radius_dp: f32, width_dp: f32, height_dp: f32) -> f32 {
@@ -1454,7 +1542,7 @@ fn corner_percent_from_radius(radius_dp: f32, width_dp: f32, height_dp: f32) -> 
     if !radius_dp.is_finite() || radius_dp <= 0.0 || !min_dim.is_finite() || min_dim <= 0.0 {
         return 0.0;
     }
-    ((radius_dp / (min_dim * 0.5)) * 100.0).clamp(0.0, 100.0)
+    (radius_dp / (min_dim * 0.5)) * 100.0
 }
 
 fn token_to_code(token: &str) -> i32 {
@@ -1550,16 +1638,126 @@ fn button_keycodes(button: &CustomButton) -> [i32; 4] {
     ]
 }
 
-fn export_control_data(
+fn close_f32(a: f32, b: f32) -> bool {
+    a.is_finite() && b.is_finite() && (a - b).abs() <= 1e-5 * a.abs().max(b.abs()).max(1.0)
+}
+
+fn apply_raw_geometry_and_visuals(
+    map: &mut serde_json::Map<String, Value>,
+    snap: &crate::touch::layout::PojavControlSnapshot,
+    scaled_at: f32,
+    placement: &Placement,
+    label: &str,
+    keys: &[String; 4],
+    keycodes: [i32; 4],
+    options: &ImportOptions,
+    layout_scaled_at: f32,
+    auto_geometry: (&str, &str, f32, f32),
+    context: &str,
+) -> Result<(), String> {
+    let (auto_x, auto_y, width_runtime, height_runtime) = auto_geometry;
+    let geometry_changed = !close_f32(placement.center[0], snap.center[0])
+        || !close_f32(placement.center[1], snap.center[1])
+        || !close_f32(placement.size, snap.size)
+        || !close_f32(placement.width_ratio, snap.width_ratio)
+        || !map.contains_key("dynamicX")
+        || !map.contains_key("dynamicY")
+        || !map.contains_key("width")
+        || !map.contains_key("height");
+    if geometry_changed {
+        if !placement.center[0].is_finite()
+            || !placement.center[1].is_finite()
+            || !placement.size.is_finite()
+            || placement.size <= 0.0
+        {
+            return Err(format!("{context}: placement center/size is invalid"));
+        }
+        let layout_scale = if scaled_at.is_finite() && scaled_at > 0.0 {
+            scaled_at
+        } else {
+            layout_scaled_at
+        };
+        let scale_back = layout_scale / options.preferred_scale;
+        map.insert("dynamicX".into(), Value::String(auto_x.to_string()));
+        map.insert("dynamicY".into(), Value::String(auto_y.to_string()));
+        map.insert(
+            "width".into(),
+            serde_json::Number::from_f64((width_runtime * scale_back) as f64)
+                .map(Value::Number)
+                .unwrap_or(Value::from(50)),
+        );
+        map.insert(
+            "height".into(),
+            serde_json::Number::from_f64((height_runtime * scale_back) as f64)
+                .map(Value::Number)
+                .unwrap_or(Value::from(50)),
+        );
+    }
+    if label != snap.label {
+        map.insert("name".into(), Value::String(label.to_string()));
+    }
+    if keys != &snap.keys {
+        map.insert(
+            "keycodes".into(),
+            Value::Array(keycodes.iter().map(|c| Value::from(*c)).collect()),
+        );
+    }
+    if !close_f32(placement.opacity, snap.opacity) {
+        map.insert("opacity".into(), Value::from(export_opacity(placement.opacity) as f64));
+    }
+    if placement.button_color != snap.bg_color {
+        map.insert("bgColor".into(), Value::from(placement.button_color as i32));
+    }
+    if placement.stroke_color != snap.stroke_color {
+        map.insert(
+            "strokeColor".into(),
+            Value::from(placement.stroke_color as i32),
+        );
+    }
+    if !close_f32(placement.stroke_size, snap.stroke_size) {
+        map.insert(
+            "strokeWidth".into(),
+            Value::from(export_stroke_width(placement.stroke_size, options.preferred_scale) as f64),
+        );
+    }
+    if !close_f32(placement.roundness, snap.roundness) {
+        map.insert(
+            "cornerRadius".into(),
+            Value::from(corner_percent_from_radius(
+                placement.roundness,
+                width_runtime,
+                height_runtime,
+            ) as f64),
+        );
+    }
+    if placement.toggleable != snap.toggleable {
+        map.insert("isToggle".into(), Value::Bool(placement.toggleable));
+    }
+    if placement.passthrough != snap.passthrough {
+        map.insert("passThruEnabled".into(), Value::Bool(placement.passthrough));
+    }
+    if placement.swipeable != snap.swipeable {
+        map.insert("isSwipeable".into(), Value::Bool(placement.swipeable));
+    }
+    if placement.visible_in_game != snap.visible_in_game {
+        map.insert("displayInGame".into(), Value::Bool(placement.visible_in_game));
+    }
+    if placement.visible_in_menu != snap.visible_in_menu {
+        map.insert("displayInMenu".into(), Value::Bool(placement.visible_in_menu));
+    }
+    Ok(())
+}
+
+fn plain_control_value(
     button: &CustomButton,
     placement: &Placement,
     options: &ImportOptions,
     context: &str,
     keycodes: [i32; 4],
-) -> Result<ControlData, String> {
+) -> Result<Value, String> {
     let (dynamic_x, dynamic_y, width_dp, height_dp) =
         export_geometry(placement, options, context)?;
-    Ok(ControlData {
+    let data = ControlData {
         dynamic_x,
         dynamic_y,
         is_toggle: placement.toggleable,
@@ -1576,7 +1774,112 @@ fn export_control_data(
         display_in_menu: placement.visible_in_menu,
         width: width_dp,
         height: height_dp,
-    })
+        raw_json: None,
+    };
+    serde_json::to_value(data).map_err(|e| format!("{context}: {e}"))
+}
+
+fn export_control_value(
+    button: &CustomButton,
+    placement: &Placement,
+    options: &ImportOptions,
+    context: &str,
+    keycodes: [i32; 4],
+    layout_scaled_at: f32,
+) -> Result<Value, String> {
+    let Some(meta) = &button.pojav else {
+        return plain_control_value(button, placement, options, context, keycodes);
+    };
+    let (dynamic_x, dynamic_y, width_dp, height_dp) =
+        export_geometry(placement, options, context)?;
+    let mut map = meta.raw.as_object().cloned().unwrap_or_default();
+    let label = export_button_label(button);
+    let keys = [
+        button.key.clone(),
+        button.second_key.clone(),
+        button.third_key.clone(),
+        button.fourth_key.clone(),
+    ];
+    apply_raw_geometry_and_visuals(
+        &mut map,
+        &meta.snapshot,
+        meta.scaled_at,
+        placement,
+        &label,
+        &keys,
+        keycodes,
+        options,
+        layout_scaled_at,
+        (&dynamic_x, &dynamic_y, width_dp, height_dp),
+        context,
+    )?;
+    Ok(Value::Object(map))
+}
+
+fn export_joystick_value(
+    joystick: &crate::touch::layout::PojavJoystick,
+    options: &ImportOptions,
+    layout_scaled_at: f32,
+) -> Result<Value, String> {
+    let placement = &joystick.placement;
+    let context = format!("joystick '{}'", joystick.name);
+    let (dynamic_x, dynamic_y, width_dp, height_dp) =
+        export_geometry(placement, options, &context)?;
+    if let Some(meta) = &joystick.meta {
+        let mut map = meta.raw.as_object().cloned().unwrap_or_default();
+        let keys = [
+            "key.keyboard.unknown".to_string(),
+            String::new(),
+            String::new(),
+            String::new(),
+        ];
+        apply_raw_geometry_and_visuals(
+            &mut map,
+            &meta.snapshot,
+            meta.scaled_at,
+            placement,
+            &joystick.name,
+            &keys,
+            [0; 4],
+            options,
+            layout_scaled_at,
+            (&dynamic_x, &dynamic_y, width_dp, height_dp),
+            &context,
+        )?;
+        if joystick.forward_lock || map.contains_key("forwardLock") {
+            map.insert("forwardLock".into(), Value::Bool(joystick.forward_lock));
+        }
+        if joystick.absolute || map.contains_key("absolute") {
+            map.insert("absolute".into(), Value::Bool(joystick.absolute));
+        }
+        return Ok(Value::Object(map));
+    }
+    let control = ControlData {
+        dynamic_x,
+        dynamic_y,
+        is_toggle: placement.toggleable,
+        pass_thru_enabled: placement.passthrough,
+        name: joystick.name.clone(),
+        keycodes: [0; 4],
+        opacity: export_opacity(placement.opacity),
+        bg_color: placement.button_color as i32,
+        stroke_color: placement.stroke_color as i32,
+        stroke_width: export_stroke_width(placement.stroke_size, options.preferred_scale),
+        corner_radius: corner_percent_from_radius(placement.roundness, width_dp, height_dp),
+        is_swipeable: placement.swipeable,
+        display_in_game: placement.visible_in_game,
+        display_in_menu: placement.visible_in_menu,
+        width: width_dp,
+        height: height_dp,
+        raw_json: None,
+    };
+    let data = ControlJoystickData {
+        control,
+        forward_lock: joystick.forward_lock,
+        absolute: joystick.absolute,
+        raw_json: None,
+    };
+    serde_json::to_value(data).map_err(|e| format!("{context}: {e}"))
 }
 
 struct PendingExportDrawer {
@@ -1619,6 +1922,12 @@ fn aligned_child_offset(
 pub fn export_layout(settings: &Settings, options: &ImportOptions) -> Result<Value, String> {
     validate_options(options)?;
     let mode_index = settings.mode.index();
+    let layout_scaled_at = settings
+        .pojav_layout
+        .as_ref()
+        .map(|m| m.scaled_at)
+        .filter(|v| v.is_finite() && *v > 0.0)
+        .unwrap_or(options.preferred_scale);
     let mut controls = Vec::with_capacity(settings.custom_buttons.len());
     let mut pending_drawers: Vec<PendingExportDrawer> = Vec::new();
     for (index, button) in settings.custom_buttons.iter().enumerate() {
@@ -1657,12 +1966,13 @@ pub fn export_layout(settings: &Settings, options: &ImportOptions) -> Result<Val
                 _ => {}
             }
         }
-        let data = export_control_data(
+        let data = export_control_value(
             button,
             &placement,
             options,
             &context,
             button_keycodes(button),
+            layout_scaled_at,
         )?;
         controls.push(data);
     }
@@ -1681,12 +1991,13 @@ pub fn export_layout(settings: &Settings, options: &ImportOptions) -> Result<Val
                 let placement = button_placement(child, mode_index);
                 let label = export_button_label(child);
                 let context = format!("button #{} '{}'", child_index + 1, label);
-                let data = export_control_data(
+                let data = export_control_value(
                     child,
                     &placement,
                     options,
                     &context,
                     button_keycodes(child),
+                    layout_scaled_at,
                 )?;
                 controls.push(data);
             }
@@ -1697,12 +2008,13 @@ pub fn export_layout(settings: &Settings, options: &ImportOptions) -> Result<Val
         let main_label = export_button_label(main_button);
         let main_context = format!("button #{} '{}'", main_index + 1, main_label);
         // Pojav drawer main buttons never send their keycodes during gameplay.
-        let properties = export_control_data(
+        let properties = export_control_value(
             main_button,
             &main_placement,
             options,
             &main_context,
             [0; 4],
+            layout_scaled_at,
         )?;
         let orientation = main_link.orientation;
         let (_, screen_h) = screen_size_dp(options);
@@ -1749,69 +2061,85 @@ pub fn export_layout(settings: &Settings, options: &ImportOptions) -> Result<Val
             };
             let child_label = export_button_label(child);
             let child_context = format!("button #{} '{}'", button_index + 1, child_label);
-            let data = export_control_data(
+            let data = export_control_value(
                 child,
                 &geometry_placement,
                 options,
                 &child_context,
                 button_keycodes(child),
+                layout_scaled_at,
             )?;
             button_properties.push(data);
         }
-        drawer_data_list.push(ControlDrawerData {
-            button_properties,
-            properties,
-            orientation: pojav_orientation(orientation),
-        });
+        let mut drawer_map = serde_json::Map::new();
+        drawer_map.insert(
+            "buttonProperties".into(),
+            Value::Array(button_properties),
+        );
+        drawer_map.insert("properties".into(), properties);
+        drawer_map.insert(
+            "orientation".into(),
+            serde_json::to_value(pojav_orientation(orientation))
+                .map_err(|e| format!("failed to serialize drawer orientation: {e}"))?,
+        );
+        drawer_data_list.push(Value::Object(drawer_map));
     }
 
     let mut joysticks = Vec::new();
-    if settings.visible(Control::Move) {
-        let placement = settings.placement(Control::Move);
-        let (dynamic_x, dynamic_y, width_dp, height_dp) =
-            export_geometry(&placement, options, "Move joystick")?;
+    if !settings.pojav_joysticks.is_empty() {
+        for joystick in &settings.pojav_joysticks {
+            joysticks.push(export_joystick_value(joystick, options, layout_scaled_at)?);
+        }
+    } else if settings.visible(Control::Move) {
+        let base = settings.placement(Control::Move);
         let style = &settings.joystick_style;
-        let control = ControlData {
-            dynamic_x,
-            dynamic_y,
-            is_toggle: false,
-            pass_thru_enabled: false,
-            name: "Joystick".to_string(),
-            keycodes: [0; 4],
-            opacity: export_opacity(style.base_opacity),
-            bg_color: style.base_color as i32,
-            stroke_color: style.base_stroke_color as i32,
-            stroke_width: export_stroke_width(style.base_stroke, options.preferred_scale),
-            corner_radius: corner_percent_from_radius(
-                style.base_roundness,
-                width_dp,
-                height_dp,
-            ),
-            is_swipeable: false,
-            display_in_game: placement.visible_in_game,
-            display_in_menu: placement.visible_in_menu,
-            width: width_dp,
-            height: height_dp,
-        };
-        joysticks.push(ControlJoystickData {
-            control,
+        let mut placement = base;
+        placement.opacity = style.base_opacity;
+        placement.button_color = style.base_color;
+        placement.stroke_color = style.base_stroke_color;
+        placement.stroke_size = style.base_stroke;
+        placement.roundness = style.base_roundness;
+        let temp = crate::touch::layout::PojavJoystick {
+            placement,
             forward_lock: settings.sprint_with_joystick,
             absolute: matches!(
-                settings.joystick_style.move_area,
+                style.move_area,
                 JoystickMoveArea::AbsoluteFixed
             ),
-        });
+            name: "Joystick".to_string(),
+            screen_height_dp: 0.0,
+            forward_lock_norm: 0.0,
+            meta: None,
+        };
+        joysticks.push(export_joystick_value(&temp, options, layout_scaled_at)?);
     }
 
-    let layout = CustomControls {
-        version: 8,
-        scaled_at: options.preferred_scale,
-        control_data_list: controls,
-        drawer_data_list,
-        joystick_data_list: joysticks,
-    };
-    serde_json::to_value(&layout)
-        .map_err(|e| format!("failed to serialize PojavControl layout: {e}"))
+    let mut root = serde_json::Map::new();
+    if let Some(meta) = &settings.pojav_layout {
+        for (key, value) in &meta.extra {
+            if !matches!(
+                key.as_str(),
+                "version"
+                    | "scaledAt"
+                    | "mControlDataList"
+                    | "mDrawerDataList"
+                    | "mJoystickDataList"
+            ) {
+                root.insert(key.clone(), value.clone());
+            }
+        }
+    }
+    root.insert("version".into(), Value::from(8));
+    root.insert(
+        "scaledAt".into(),
+        serde_json::Number::from_f64(layout_scaled_at as f64)
+            .map(Value::Number)
+            .unwrap_or_else(|| Value::from(100)),
+    );
+    root.insert("mControlDataList".into(), Value::Array(controls));
+    root.insert("mDrawerDataList".into(), Value::Array(drawer_data_list));
+    root.insert("mJoystickDataList".into(), Value::Array(joysticks));
+    Ok(Value::Object(root))
 }
 
 // ---------------------------------------------------------------------------
@@ -2088,24 +2416,24 @@ mod tests {
         assert_eq!(imported.report.mapped_joysticks, 1);
         assert_eq!(imported.report.mapped_buttons, 0);
         let settings = &imported.settings;
-        assert!(settings.sprint_with_joystick);
-        assert_eq!(
-            settings.joystick_style.move_area,
-            JoystickMoveArea::AbsoluteFixed
-        );
-        assert_eq!(settings.button_visibility[Control::Move as usize], 1);
-        assert!(settings.visible(Control::Move));
-        let p = settings.layouts[0][Control::Move as usize];
+        assert_eq!(settings.pojav_joysticks.len(), 1);
+        let js = &settings.pojav_joysticks[0];
+        assert!(js.forward_lock);
+        assert!(js.absolute);
+        assert_eq!(settings.button_visibility[Control::Move as usize], 2);
+        assert!(!settings.visible(Control::Move));
+        let p = js.placement;
         // ratio = 100/50 = 2, height fixed to 50dp.
         // dynamicX = 2*50 + 2 = 102dp; dynamicY = 2*50 + 2 + (2-1)*50 = 152dp.
         approx(p.center[0], (102.0 + 25.0) / 800.0);
         approx(p.center[1], (152.0 + 25.0) / 360.0);
         approx(p.size, 50.0 / 360.0);
         approx(p.width_ratio, 1.0);
-        approx(settings.joystick_style.base_stroke, 2.0);
-        assert_eq!(settings.joystick_style.base_color, 0x4D000000);
-        assert_eq!(settings.joystick_style.base_stroke_color, 0xFFFFFFFF);
-        assert_eq!(settings.joystick_style.base_roundness, 0.0);
+        approx(p.stroke_size, 2.0);
+        assert_eq!(p.button_color, 0x4D000000);
+        assert_eq!(p.stroke_color, 0xFFFFFFFF);
+        assert!((p.pojav.corner_percent - 0.0).abs() < 1e-4);
+        assert!(js.meta.is_some());
     }
 
     #[test]
@@ -2396,6 +2724,7 @@ mod tests {
                 index: 0,
                 offset: [0.0, 0.0],
             }),
+            pojav: None,
         });
         settings.custom_buttons.push(CustomButton {
             key: "key.keyboard.a".into(),
@@ -2412,6 +2741,7 @@ mod tests {
                 index: 0,
                 offset: [step, 0.0],
             }),
+            pojav: None,
         });
         settings.custom_buttons.push(CustomButton {
             key: "key.keyboard.b".into(),
@@ -2428,6 +2758,7 @@ mod tests {
                 index: 1,
                 offset: [step * 2.0, 0.0],
             }),
+            pojav: None,
         });
         settings.custom_buttons.push(CustomButton {
             key: "key.keyboard.unknown".into(),
@@ -2444,6 +2775,7 @@ mod tests {
                 index: 0,
                 offset: [0.0, 0.0],
             }),
+            pojav: None,
         });
         settings.custom_buttons.push(CustomButton {
             key: "key.keyboard.c".into(),
@@ -2460,6 +2792,7 @@ mod tests {
                 index: 0,
                 offset: [0.0, 0.0],
             }),
+            pojav: None,
         });
         let plain_p = Placement::new(0.8, 0.8, 0.1);
         settings.custom_buttons.push(CustomButton {
@@ -2471,6 +2804,7 @@ mod tests {
             always_visible: false,
             layouts: [plain_p; 3],
             drawer: None,
+            pojav: None,
         });
 
         let exported = export_layout(&settings, &options).expect("export drawers");
@@ -2588,13 +2922,14 @@ mod tests {
                 {"name": "Keyboard", "keycodes": [-1], "dynamicX": "0", "dynamicY": "0"},
                 {"name": "Toggle", "keycodes": [-2], "dynamicX": "0", "dynamicY": "0"},
                 {"name": "Mouse", "keycodes": [-3, -6, -7], "dynamicX": "0", "dynamicY": "0"},
+                {"name": "Menu", "keycodes": [-9], "dynamicX": "0", "dynamicY": "0"},
                 {"name": "Unbound", "keycodes": [0], "dynamicX": "0", "dynamicY": "0"}
             ],
             "mDrawerDataList": [],
             "mJoystickDataList": []
         });
         let imported = import_value(&value);
-        assert_eq!(imported.report.mapped_buttons, 4);
+        assert_eq!(imported.report.mapped_buttons, 5);
         let buttons = &imported.settings.custom_buttons;
         assert_eq!(buttons[0].key, keys::KEYBOARD_TOKEN);
         assert_eq!(buttons[1].key, keys::TOGGLE_CONTROLS_TOKEN);
@@ -2602,8 +2937,9 @@ mod tests {
         assert_eq!(buttons[2].second_key, "key.mouse.middle");
         assert_eq!(buttons[2].third_key, "mouse.scroll.up");
         assert_eq!(buttons[2].fourth_key, "");
-        assert_eq!(buttons[3].key, "key.keyboard.unknown");
-        assert_eq!(buttons[3].second_key, "");
+        assert_eq!(buttons[3].key, keys::APP_MENU_TOKEN);
+        assert_eq!(buttons[4].key, "key.keyboard.unknown");
+        assert_eq!(buttons[4].second_key, "");
     }
 
     #[test]
@@ -2634,6 +2970,7 @@ mod tests {
             always_visible: false,
             layouts: [placement; 3],
             drawer: None,
+            pojav: None,
         });
 
         let options = ImportOptions::default();
@@ -2716,20 +3053,22 @@ mod tests {
         assert_eq!(imported.report.mapped_joysticks, 1);
         assert_eq!(imported.report.mapped_buttons, 0);
         let s = &imported.settings;
-        assert!(s.sprint_with_joystick);
-        assert_eq!(s.joystick_style.move_area, JoystickMoveArea::AbsoluteFixed);
-        assert_eq!(s.joystick_style.base_color, 0x80112233);
-        approx(s.joystick_style.base_opacity, 0.6);
-        assert_eq!(s.joystick_style.base_stroke_color, 0xFF445566);
-        approx(s.joystick_style.base_stroke, 3.0);
-        approx(s.joystick_style.base_roundness, 25.0);
-        let mp = s.layouts[0][Control::Move as usize];
+        assert_eq!(s.pojav_joysticks.len(), 1);
+        let js = &s.pojav_joysticks[0];
+        assert!(js.forward_lock);
+        assert!(js.absolute);
+        let mp = js.placement;
         approx(mp.center[0], 0.2);
         approx(mp.center[1], 0.7);
         approx(mp.size, 0.25);
+        approx(mp.opacity, 0.6);
+        assert_eq!(mp.button_color, 0x80112233);
+        assert_eq!(mp.stroke_color, 0xFF445566);
+        approx(mp.stroke_size, 3.0);
+        approx(mp.roundness, 25.0);
         assert!(mp.visible_in_game);
         assert!(!mp.visible_in_menu);
-        assert_eq!(s.button_visibility[Control::Move as usize], 1);
+        assert_eq!(s.button_visibility[Control::Move as usize], 2);
     }
 
     #[test]
@@ -2794,7 +3133,7 @@ mod tests {
     }
 
     #[test]
-    fn reports_extra_joysticks_as_skipped() {
+    fn keeps_all_joysticks() {
         let value = json!({
             "version": 8,
             "scaledAt": 100.0,
@@ -2802,12 +3141,215 @@ mod tests {
             "mDrawerDataList": [],
             "mJoystickDataList": [
                 {"name": "Main", "dynamicX": "0", "dynamicY": "0", "width": 50, "height": 50},
-                {"name": "Second", "dynamicX": "0", "dynamicY": "0", "width": 50, "height": 50}
+                {"name": "Second", "dynamicX": "100", "dynamicY": "100", "width": 70, "height": 70,
+                 "forwardLock": true, "absolute": true}
+            ]
+        });
+        let imported = import_value(&value);
+        assert_eq!(imported.report.mapped_joysticks, 2);
+        assert!(imported.report.skipped.is_empty());
+        assert_eq!(imported.settings.pojav_joysticks.len(), 2);
+        assert_eq!(imported.settings.pojav_joysticks[0].name, "Main");
+        assert_eq!(imported.settings.pojav_joysticks[1].name, "Second");
+        assert!(imported.settings.pojav_joysticks[1].forward_lock);
+        assert!(imported.settings.pojav_joysticks[1].absolute);
+    }
+    #[test]
+    fn imports_more_than_32_buttons_with_exact_pojav_colors_and_survives_sanitize() {
+        let mut controls = Vec::new();
+        for i in 0..60 {
+            let label = if i % 3 == 0 {
+                format!("BTN {i}\nLINE")
+            } else {
+                format!("B{i}")
+            };
+            controls.push(json!({
+                "name": label,
+                "dynamicX": if i == 0 {
+                    "-200".to_string()
+                } else {
+                    format!("px({}) / 110 * ${{preferred_scale}}", 100 + i * 10)
+                },
+                "dynamicY": format!("px({}) / 110 * ${{preferred_scale}}", 80 + (i % 5) * 20),
+                "width": 60.0,
+                "height": 45.0,
+                "keycodes": [87, 0, 68, 0],
+                "opacity": 0.6,
+                "bgColor": 184549376i64,
+                "strokeColor": -1,
+                "strokeWidth": 0.5,
+                "cornerRadius": 30.0,
+                "isToggle": i % 7 == 0,
+                "isSwipeable": i % 5 == 0,
+                "passThruEnabled": i % 11 == 0,
+                "displayInGame": i != 59,
+                "displayInMenu": true,
+                "unknownField": {"n": i}
+            }));
+        }
+        let value = json!({
+            "version": 8,
+            "scaledAt": 110,
+            "mControlInfoDataList": [{"index": 1, "name": "extra"}],
+            "mControlDataList": controls,
+            "mDrawerDataList": [],
+            "mJoystickDataList": [
+                {
+                    "name": "Stick",
+                    "dynamicX": "5",
+                    "dynamicY": "10",
+                    "width": 80,
+                    "height": 80,
+                    "forwardLock": true,
+                    "absolute": false,
+                    "strokeWidth": 1.0,
+                    "strokeColor": -1,
+                    "bgColor": 167772160i64,
+                    "joystickExtra": 7
+                }
+            ]
+        });
+        let imported = import_value(&value);
+        assert_eq!(imported.report.mapped_buttons, 60);
+        assert_eq!(imported.report.mapped_joysticks, 1);
+        assert_eq!(imported.settings.custom_buttons.len(), 60);
+        let first = &imported.settings.custom_buttons[0];
+        assert_eq!(first.custom_label, "BTN 0\nLINE");
+        assert!(first.layouts[0].center[0] < 0.0);
+        let p = first.layouts[0];
+        assert!(p.pojav.enabled);
+        approx(p.opacity, 0.6);
+        approx(p.stroke_size, 0.5);
+        approx(p.roundness, (45.0 * 100.0 / 110.0) * 0.5 * 0.3);
+        assert_eq!(p.button_color, 184549376);
+        assert_eq!(p.stroke_color, 0xFFFF_FFFF);
+        assert!(p.visible_in_game);
+        assert!(imported.settings.custom_buttons[59].layouts[0].visible_in_game == false);
+        assert!(imported.settings.pojav_joysticks[0].forward_lock);
+        assert_eq!(imported.settings.pojav_joysticks[0].placement.button_color, 167772160);
+
+        // Metadata must survive serialization/sanitize used by presets and export.
+        let mut settings = imported.settings;
+        settings.sanitize();
+        let bytes = serde_json::to_vec(&settings).expect("serialize settings");
+        let mut loaded: Settings = serde_json::from_slice(&bytes).expect("deserialize settings");
+        loaded.sanitize();
+        assert_eq!(loaded.custom_buttons.len(), 60);
+        assert!(loaded.custom_buttons[0].pojav.is_some());
+        assert_eq!(loaded.pojav_joysticks.len(), 1);
+        assert!(loaded.pojav_layout.is_some());
+        let exported = export_layout(&loaded, &ImportOptions::default()).expect("export");
+        let arr = exported["mControlDataList"].as_array().unwrap();
+        assert_eq!(arr.len(), 60);
+        assert_eq!(arr[0], value["mControlDataList"][0]);
+        assert_eq!(arr[59], value["mControlDataList"][59]);
+        assert_eq!(exported["mControlInfoDataList"], value["mControlInfoDataList"]);
+        approx(exported["scaledAt"].as_f64().unwrap() as f32, 110.0);
+        let exported_js = &exported["mJoystickDataList"][0];
+        assert_eq!(exported_js, &value["mJoystickDataList"][0]);
+    }
+
+    #[test]
+    fn edited_pojav_button_rewrites_only_changed_raw_fields() {
+        let value = json!({
+            "version": 8,
+            "scaledAt": 110,
+            "mControlInfoDataList": [1, 2, 3],
+            "mControlDataList": [
+                {
+                    "name": "Old",
+                    "dynamicX": "px(100) / 110 * ${preferred_scale}",
+                    "dynamicY": "px(50) / 110 * ${preferred_scale}",
+                    "width": 60.0,
+                    "height": 45.0,
+                    "keycodes": [87, 0, 68, 0],
+                    "opacity": 0.6,
+                    "bgColor": 184549376i64,
+                    "strokeColor": -1,
+                    "strokeWidth": 0.5,
+                    "cornerRadius": 30.0,
+                    "isToggle": false,
+                    "isSwipeable": false,
+                    "passThruEnabled": false,
+                    "displayInGame": true,
+                    "displayInMenu": true,
+                    "extra": "keep"
+                },
+                {
+                    "name": "Untouched",
+                    "dynamicX": "10",
+                    "dynamicY": "20",
+                    "width": 50.0,
+                    "height": 50.0,
+                    "keycodes": [32, 0, 0, 0],
+                    "bgColor": 150994944i64,
+                    "strokeColor": -1,
+                    "strokeWidth": 0.5,
+                    "cornerRadius": 50.0
+                }
+            ],
+            "mDrawerDataList": [],
+            "mJoystickDataList": []
+        });
+        let imported = import_value(&value);
+        let mut settings = imported.settings;
+        let mode_idx = settings.mode.index();
+        let btn = &mut settings.custom_buttons[0];
+        btn.custom_label = "New".into();
+        let p = &mut btn.layouts[mode_idx];
+        p.button_color = 0xFF112233;
+        p.center[0] += 0.1;
+        p.size *= 1.2;
+        let exported = export_layout(&settings, &ImportOptions::default()).expect("export");
+        approx(exported["scaledAt"].as_f64().unwrap() as f32, 110.0);
+        assert_eq!(exported["mControlInfoDataList"], json!([1, 2, 3]));
+        let changed = &exported["mControlDataList"][0];
+        assert_eq!(changed["name"], json!("New"));
+        assert_eq!(changed["bgColor"], json!(0xFF112233u32 as i32));
+        assert_eq!(changed["extra"], json!("keep"));
+        assert_eq!(changed["strokeColor"], json!(-1));
+        assert_eq!(changed["strokeWidth"], json!(0.5));
+        assert_eq!(changed["cornerRadius"], json!(30.0));
+        assert_eq!(changed["keycodes"], json!([87, 0, 68, 0]));
+        assert_ne!(changed["dynamicX"], value["mControlDataList"][0]["dynamicX"]);
+        assert_ne!(changed["dynamicY"], value["mControlDataList"][0]["dynamicY"]);
+        approx(changed["width"].as_f64().unwrap() as f32, 60.0 * 1.2);
+        approx(changed["height"].as_f64().unwrap() as f32, 45.0 * 1.2);
+        assert_eq!(
+            exported["mControlDataList"][1],
+            value["mControlDataList"][1]
+        );
+    }
+
+    #[test]
+    fn joystick_only_layout_survives_disk_reload_without_default_buttons() {
+        let value = json!({
+            "version": 8,
+            "scaledAt": 100,
+            "mControlDataList": [],
+            "mDrawerDataList": [],
+            "mJoystickDataList": [
+                {"name": "Move", "dynamicX": "10", "dynamicY": "20", "width": 100, "height": 100,
+                 "forwardLock": true, "absolute": true}
             ]
         });
         let imported = import_value(&value);
         assert_eq!(imported.report.mapped_joysticks, 1);
-        assert_eq!(imported.report.skipped.len(), 1);
-        assert!(imported.report.skipped[0].contains("Second"));
+        let path = std::env::temp_dir().join(format!(
+            "galaxy-pojav-load-test-{}.json",
+            std::process::id()
+        ));
+        imported.settings.save_to(&path).expect("save imported settings");
+        let loaded = Settings::load_from(&path);
+        let _ = std::fs::remove_file(&path);
+        assert!(loaded.custom_buttons.is_empty());
+        assert_eq!(loaded.pojav_joysticks.len(), 1);
+        assert!(loaded.pojav_layout.is_some());
+        assert!(loaded.pojav_joysticks[0].forward_lock);
+        assert!(loaded.pojav_joysticks[0].absolute);
+        let exported = export_layout(&loaded, &ImportOptions::default()).expect("export");
+        assert_eq!(exported["mControlDataList"], json!([]));
+        assert_eq!(exported["mJoystickDataList"][0], value["mJoystickDataList"][0]);
     }
+
 }

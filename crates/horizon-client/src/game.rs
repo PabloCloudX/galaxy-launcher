@@ -16995,7 +16995,8 @@ impl Game<'_> {
                 && !self.settings.keypad.enabled
                 && (self.pad.touch.owns_pointer(touch.id)
                     || (touch.phase == TouchPhase::Started
-                        && self.pad.touch.custom_at(overlay_point).is_some()));
+                        && (self.pad.touch.custom_at(overlay_point).is_some()
+                            || self.pad.touch.pojav_joystick_at(overlay_point).is_some())));
             let inventory_control = !touch_controls_hidden
                 && (self.android_inventory_controls() || self.pad.touch.in_menu)
                 && (self.pad.touch.owns_pointer(touch.id)
@@ -17024,7 +17025,11 @@ impl Game<'_> {
                 self.android_custom_events();
                 if self.pad.touch.take_keyboard_request() {
                     self.audio.play_button_click();
-                    self.android_show_keyboard();
+                    if crate::platform::active() {
+                        crate::platform::hide();
+                    } else {
+                        self.android_show_keyboard();
+                    }
                 }
                 if std::mem::take(&mut self.pad.touch.clicked) {
                     self.audio.play_button_click();
@@ -17131,7 +17136,11 @@ impl Game<'_> {
                 }
                 if self.pad.touch.take_keyboard_request() {
                     self.audio.play_button_click();
-                    self.android_show_keyboard();
+                    if crate::platform::active() {
+                        crate::platform::hide();
+                    } else {
+                        self.android_show_keyboard();
+                    }
                 } else if self.pad.touch.chat_requested {
                     self.audio.play_button_click();
                     self.pad.touch.clear();
