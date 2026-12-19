@@ -145,11 +145,11 @@ jobs:
           ABI: ${{ inputs.abi }}
         run: |
           mkdir dist
-          cp ".local/android/apk/$ABI/horizon-android-public.apk" "dist/Horizon-Android-debug-$ABI.apk"
-          (cd dist && sha256sum "Horizon-Android-debug-$ABI.apk" > SHA256SUMS.txt)
+          cp ".local/android/apk/$ABI/galaxy-launcher-public.apk" "dist/GalaxyLauncher-debug-$ABI.apk"
+          (cd dist && sha256sum "GalaxyLauncher-debug-$ABI.apk" > SHA256SUMS.txt)
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: horizon-android-debug-${{ inputs.abi }}
+          name: galaxy-launcher-debug-${{ inputs.abi }}
           path: dist/
           if-no-files-found: error
           retention-days: 14
