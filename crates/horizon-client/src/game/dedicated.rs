@@ -1756,7 +1756,7 @@ impl Game<'_> {
         };
         lists.lock().unwrap().bans.add(BanEntry::new(
             user,
-            Some("Horizon anticheat".into()),
+            Some("Galaxy anticheat".into()),
             None,
             Some(reason.to_owned()),
         ));

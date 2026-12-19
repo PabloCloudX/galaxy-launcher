@@ -171,14 +171,14 @@ pub fn fetch_index() -> Result<Index, String> {
 pub fn install(index: &Index, m: &Moved, e: &Extras, dir: &Path) -> Result<(), String> {
     let project = index
         .project(m.id)
-        .ok_or_else(|| format!("{} isn't in Horizon's registry yet", m.id))?;
+        .ok_or_else(|| format!("{} isn't in Galaxy Launcher's registry yet", m.id))?;
     let version = index
         .installable(
             project,
             horizon_core::version::VERSION_ID,
             horizon_mods::api_level::LEVEL,
         )
-        .ok_or_else(|| format!("{} has no version this Horizon can run", m.id))?;
+        .ok_or_else(|| format!("{} has no version this Galaxy Launcher can run", m.id))?;
     let mods = dir.join(crate::mod_list::DIR);
     fs::create_dir_all(&mods).map_err(|e| format!("{}: {e}", mods.display()))?;
     let target = mods.join(format!("{}.hmod", m.id));

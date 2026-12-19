@@ -48,7 +48,7 @@ pub fn install(
     let v = version(&versions).ok_or("No downloadable shader ZIP is available")?;
     if !v.required.is_empty() {
         return Err(
-            "This shader requires additional projects which Horizon cannot install automatically"
+            "This shader requires additional projects which Galaxy Launcher cannot install automatically"
                 .into(),
         );
     }
@@ -95,7 +95,7 @@ pub fn install(
         )
         .map_err(|e| e.to_string())?;
         if native {
-            return Err("This ZIP is a native Horizon shader pack. Use Import file to install it as .hshader".into());
+            return Err("This ZIP is a native Galaxy shader pack. Use Import file to install it as .hshader".into());
         }
         let (algo, hash) = file.checksum().ok_or("The source supplies no checksum")?;
         if replacing {
@@ -155,7 +155,7 @@ pub fn install(
 }
 
 
-/// Returns all built-in Horizon Native Shader Packs (`.hshader`) matching `query_text`.
+/// Returns all built-in Galaxy Native Shader Packs (`.hshader`) matching `query_text`.
 pub fn horizon_builtin_shader_projects(query_text: &str) -> Vec<Project> {
     let words: Vec<String> = query_text
         .split_whitespace()
@@ -164,7 +164,7 @@ pub fn horizon_builtin_shader_projects(query_text: &str) -> Vec<Project> {
     horizon_shader_api::all_horizon_shader_packs()
         .into_iter()
         .filter(|(id, title, summary, _)| {
-            let hay = format!("{id} {title} {summary} horizon shader").to_lowercase();
+            let hay = format!("{id} {title} {summary} galaxy horizon shader").to_lowercase();
             words.iter().all(|w| hay.contains(w))
         })
         .map(|(id, title, summary, downloads)| Project {
@@ -173,7 +173,7 @@ pub fn horizon_builtin_shader_projects(query_text: &str) -> Vec<Project> {
             slug: id.to_owned(),
             title: title.to_owned(),
             summary: summary.to_owned(),
-            author: "Horizon".into(),
+            author: "Galaxy".into(),
             downloads,
             page: format!("https://playhorizon.dev/mods/{id}"),
             icon: Some(format!("https://horizon-rust.github.io/horizon-mods/icons/{id}.png")),
@@ -185,7 +185,7 @@ pub fn horizon_builtin_shader_projects(query_text: &str) -> Vec<Project> {
         .collect()
 }
 
-/// Installs a Horizon Native Shader Pack (`.hshader`) into `<home>/shaderpacks/<id>.hshader`,
+/// Installs a Galaxy Native Shader Pack (`.hshader`) into `<home>/shaderpacks/<id>.hshader`,
 /// validates it with `horizon_shader_api::check`, records it in `mod-browser/installed.json`,
 /// and activates it in `<home>/options.txt`.
 pub fn install_horizon_builtin_shader(
@@ -195,7 +195,7 @@ pub fn install_horizon_builtin_shader(
 ) -> Result<usize, String> {
     progress(&format!("Building {} (.hshader)...", project.title), 0.25);
     let pack = horizon_shader_api::builtin_shader_pack(&project.id)
-        .ok_or_else(|| format!("Unknown Horizon shader pack: {}", project.id))?;
+        .ok_or_else(|| format!("Unknown Galaxy shader pack: {}", project.id))?;
     horizon_shader_api::check(&pack)
         .map_err(|errs| errs.iter().map(ToString::to_string).collect::<Vec<_>>().join("; "))?;
     let bytes = pack.package()?;
@@ -227,7 +227,7 @@ pub fn install_horizon_builtin_shader(
         checksum: format!("SHA-256:{sha}"),
         page: project.page.clone(),
         dependency: false,
-        verdict: Some("Verified Horizon Shader (.hshader)".into()),
+        verdict: Some("Verified Galaxy Shader (.hshader)".into()),
         skipped: vec![],
         namespaces: vec![],
     });

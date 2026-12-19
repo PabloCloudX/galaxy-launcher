@@ -96,7 +96,7 @@ mod with_mods {
                             log::warn!("Horizon: {} not installed, next start retries: {e}", m.id);
                             self.mods.moved.notices.push(
                                 Text::literal(format!(
-                                    "{} moved to the mod browser; it couldn't be installed for you yet, Horizon tries again at the next start",
+                                    "{} moved to the mod browser; it couldn't be installed for you yet, Galaxy Launcher tries again at the next start",
                                     m.name
                                 ))
                                 .with_color(text::GRAY),

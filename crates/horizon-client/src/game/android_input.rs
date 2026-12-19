@@ -240,6 +240,18 @@ impl Game<'_> {
     pub(super) fn android_dispatch_custom_token(&mut self, name: &str, down: bool) {
         self.last_input = Instant::now();
         self.pad.in_use = true;
+        if name == "action:pojav.keyboard" {
+            if down {
+                self.android_show_keyboard();
+            }
+            return;
+        }
+        if name == "action:pojav.toggle_controls" {
+            if down {
+                self.pad.touch.controls_hidden = !self.pad.touch.controls_hidden;
+            }
+            return;
+        }
         if down && !self.pad_in_menu() && !self.captured && self.focused {
             self.capture(true);
         }
@@ -311,6 +323,17 @@ impl Game<'_> {
             let result = if let Some(key) = horizon_client::keybinds::key_code(default) {
                 if !down && self.android_other_custom_key_held(key, name) {
                     Ok(())
+                } else if down && self.screenshot_shortcut(key, false) {
+                    Ok(())
+                } else if self.debug_key(
+                    key,
+                    if down {
+                        KeyAction::Press
+                    } else {
+                        KeyAction::Release
+                    },
+                ) {
+                    Ok(())
                 } else {
                     self.mapped_key(key, down, false)
                 }
@@ -342,13 +365,28 @@ impl Game<'_> {
         }
         if name == "mouse.scroll.up" || name == "mouse.scroll.down" {
             if down {
-                let delta = if name == "mouse.scroll.up" { 8.0 } else { 1.0 };
-                let next = horizon_client::mouse::ScrollWheelHandler::next_selection(
-                    delta,
-                    self.selected as i32,
-                    9,
-                );
-                self.selected = next as usize;
+                if self.pad_in_menu()
+                    && let Some(id) = self.window.as_ref().map(|w| w.id())
+                {
+                    let y = if name == "mouse.scroll.up" { 1.0 } else { -1.0 };
+                    self.handle_window_event(
+                        &super::event_loop::Noop,
+                        id,
+                        WindowEvent::MouseWheel {
+                            device_id: DeviceId::dummy(),
+                            delta: MouseScrollDelta::LineDelta(0.0, y),
+                            phase: TouchPhase::Moved,
+                        },
+                    );
+                } else {
+                    let delta = if name == "mouse.scroll.up" { 8.0 } else { 1.0 };
+                    let next = horizon_client::mouse::ScrollWheelHandler::next_selection(
+                        delta,
+                        self.selected as i32,
+                        9,
+                    );
+                    self.selected = next as usize;
+                }
             }
             return;
         }

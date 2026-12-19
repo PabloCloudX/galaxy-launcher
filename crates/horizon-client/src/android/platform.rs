@@ -48,9 +48,9 @@ fn android_sdk_int(env: &mut JNIEnv<'_>) -> jni::errors::Result<i32> {
     Ok(sdk)
 }
 
-/// Pushed by HorizonActivity's DisplayListener and onConfigurationChanged so
+/// Pushed by GalaxyActivity's DisplayListener and onConfigurationChanged so
 /// display_rotation() never performs per-frame JNI or Binder IPC during gyro aiming.
-#[unsafe(export_name = "Java_dev_horizon_android_HorizonActivity_nativeDisplayRotationChanged")]
+#[unsafe(export_name = "Java_com_galaxy_launcher_GalaxyActivity_nativeDisplayRotationChanged")]
 pub extern "system" fn native_display_rotation_changed(
     _env: JNIEnv<'_>,
     _activity: JObject<'_>,
@@ -60,9 +60,9 @@ pub extern "system" fn native_display_rotation_changed(
     ROTATION_LISTENER_ACTIVE.store(true, Ordering::Release);
 }
 
-/// Pushed by HorizonActivity's InputDeviceListener when USB/Bluetooth devices
+/// Pushed by GalaxyActivity's InputDeviceListener when USB/Bluetooth devices
 /// connect, disconnect, or change so poll_gamepad_connections() skips idle JNI polls.
-#[unsafe(export_name = "Java_dev_horizon_android_HorizonActivity_nativeInputDevicesChanged")]
+#[unsafe(export_name = "Java_com_galaxy_launcher_GalaxyActivity_nativeInputDevicesChanged")]
 pub extern "system" fn native_input_devices_changed(_env: JNIEnv<'_>, _activity: JObject<'_>) {
     INPUT_DEVICES_DIRTY.store(true, Ordering::Release);
     INPUT_LISTENER_ACTIVE.store(true, Ordering::Release);
@@ -403,7 +403,7 @@ pub fn cache_dir() -> Option<std::path::PathBuf> {
 }
 
 pub fn open_repository() -> bool {
-    open_url("https://github.com/GoyDevv/Horizon-Android")
+    open_url("https://github.com/galaxy-launcher/galaxy-launcher")
 }
 /// Browse our SAF directory through the system file manager, never a private path.
 pub fn open_documents(id: &str) -> bool {
@@ -537,7 +537,7 @@ fn clipboard_write(text: &str, sensitive: bool) -> bool {
                 &[JValue::Object(&name)],
             )?
             .l()?;
-        let label = JObject::from(env.new_string("Horizon")?);
+        let label = JObject::from(env.new_string("Galaxy Launcher")?);
         let value = JObject::from(env.new_string(text)?);
         let clip = env
             .call_static_method(
@@ -754,7 +754,7 @@ pub fn open_login_url(url: &str) -> Result<(), String> {
     })
 }
 
-/// Driven by HorizonActivity's InputDeviceListener (zero JNI/Binder IPC during normal play);
+/// Driven by GalaxyActivity's InputDeviceListener (zero JNI/Binder IPC during normal play);
 /// falls back to low-rate polling only if the Java listener is unavailable.
 pub fn poll_gamepad_connections() {
     if INPUT_LISTENER_ACTIVE.load(Ordering::Acquire) {
@@ -855,7 +855,34 @@ pub fn display_density() -> f32 {
     queried
 }
 
-/// Display rotation is pushed by HorizonActivity's DisplayListener and onConfigurationChanged
+/// Physical display size in pixels for the current orientation from Android DisplayMetrics.
+/// Callers that target landscape control layouts should order the pair as (long side, short side).
+pub fn display_size_px() -> (f32, f32) {
+    with_context(|env, activity| {
+        let resources = env
+            .call_method(
+                activity,
+                "getResources",
+                "()Landroid/content/res/Resources;",
+                &[],
+            )?
+            .l()?;
+        let metrics = env
+            .call_method(
+                resources,
+                "getDisplayMetrics",
+                "()Landroid/util/DisplayMetrics;",
+                &[],
+            )?
+            .l()?;
+        let width = env.get_field(&metrics, "widthPixels", "I")?.i()?;
+        let height = env.get_field(&metrics, "heightPixels", "I")?.i()?;
+        Ok((width as f32, height as f32))
+    })
+    .unwrap_or((2400.0, 1080.0))
+}
+
+/// Display rotation is pushed by GalaxyActivity's DisplayListener and onConfigurationChanged
 /// so gyro aiming reads an atomic with zero per-frame JNI/Binder IPC.
 pub fn display_rotation() -> i32 {
     if ROTATION_LISTENER_ACTIVE.load(Ordering::Acquire) {

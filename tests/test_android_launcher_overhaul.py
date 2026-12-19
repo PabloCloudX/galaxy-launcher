@@ -254,6 +254,8 @@ class LauncherOverhaulTests(unittest.TestCase):
 
         self.assertIn("pub struct LauncherThemeConfig", ui_theme)
         self.assertIn("pub enum ThemePreset", ui_theme)
+        self.assertIn("ThemePreset::Supernova", ui_theme)
+        self.assertIn("ThemePreset::Supernova", catalog)
         self.assertIn("pub enum GradientDirection", ui_theme)
         self.assertIn("pub fn draw_theme_background(", ui_theme)
         self.assertIn("pub theme: horizon_client::ui_theme::LauncherThemeConfig", catalog)
@@ -715,7 +717,7 @@ class LauncherOverhaulTests(unittest.TestCase):
         launcher_pages = (ROOT / "crates/horizon-client/src/android/launcher_pages.rs").read_text(encoding="utf-8")
         window = (ROOT / "crates/horizon-client-input/src/window.rs").read_text(encoding="utf-8")
         native_vk = (ROOT / "third_party/wgpu-hal/src/vulkan/swapchain/native.rs").read_text(encoding="utf-8")
-        activity_java = (ROOT / "packaging/android/java/dev/horizon/android/HorizonActivity.java").read_text(encoding="utf-8")
+        activity_java = (ROOT / "packaging/android/java/com/galaxy/launcher/GalaxyActivity.java").read_text(encoding="utf-8")
         perspective = (ROOT / "crates/horizon-client/src/game/perspective.rs").read_text(encoding="utf-8")
         hud = (ROOT / "crates/horizon-client-render/src/hud.rs").read_text(encoding="utf-8")
         layout = (ROOT / "crates/horizon-client-render/src/touch/layout.rs").read_text(encoding="utf-8")
@@ -759,7 +761,7 @@ class LauncherOverhaulTests(unittest.TestCase):
 
         # 5. Homepage shows selected Renderer mode and downloaded version Changelogs
         self.assertIn("Renderer: {}", launcher_pages)
-        self.assertIn("CHANGELOG — MINECRAFT 26.3 • HORIZON ANDROID", launcher_pages)
+        self.assertIn("CHANGELOG — MINECRAFT 26.3 • GALAXY LAUNCHER", launcher_pages)
 
         # 6. Duplicate control preset name confirmation dialog (Save to replace or Cancel)
         self.assertIn("pub duplicate_name_confirm_open: bool,", editor)
@@ -769,7 +771,7 @@ class LauncherOverhaulTests(unittest.TestCase):
         self.assertIn("Action::ConfirmReplaceDuplicatePreset", launcher_pages)
 
     def test_world_folder_import_export_zip_picker_no_logs_and_mods_folder_sync(self) -> None:
-        activity_java = (ROOT / "packaging/android/java/dev/horizon/android/HorizonActivity.java").read_text(encoding="utf-8")
+        activity_java = (ROOT / "packaging/android/java/com/galaxy/launcher/GalaxyActivity.java").read_text(encoding="utf-8")
         doc_store = (ROOT / "crates/horizon-client/src/android/document_store.rs").read_text(encoding="utf-8")
         documents = (ROOT / "crates/horizon-client/src/android/documents.rs").read_text(encoding="utf-8")
         catalog = (ROOT / "crates/horizon-client/src/android/catalog.rs").read_text(encoding="utf-8")
@@ -818,8 +820,8 @@ class LauncherOverhaulTests(unittest.TestCase):
         rewrite = (ROOT / "crates/horizon-shaders/src/translate/rewrite.rs").read_text(encoding="utf-8")
         pack_post = (ROOT / "crates/horizon-client-render/src/gfx/pack_post.rs").read_text(encoding="utf-8")
         pack_post_wgsl = (ROOT / "crates/horizon-client-render/src/gfx/pack_post.wgsl").read_text(encoding="utf-8")
-        native_mods_java = (ROOT / "packaging/android/java/dev/horizon/android/NativeMods.java").read_text(encoding="utf-8")
-        activity_java = (ROOT / "packaging/android/java/dev/horizon/android/HorizonActivity.java").read_text(encoding="utf-8")
+        native_mods_java = (ROOT / "packaging/android/java/com/galaxy/launcher/NativeMods.java").read_text(encoding="utf-8")
+        activity_java = (ROOT / "packaging/android/java/com/galaxy/launcher/GalaxyActivity.java").read_text(encoding="utf-8")
         manifest_xml = (ROOT / "packaging/android/AndroidManifest.xml").read_text(encoding="utf-8")
         android_rs = (ROOT / "crates/horizon-client/src/android.rs").read_text(encoding="utf-8")
         native_builds = (ROOT / "crates/horizon-client/src/game/native_builds.rs").read_text(encoding="utf-8")
@@ -850,7 +852,7 @@ class LauncherOverhaulTests(unittest.TestCase):
         self.assertIn("final_out: wgpu::TextureView,", pack_post)
         self.assertIn("wgpu::LoadOp::Load", pack_post)
 
-        # 5. NativeMods.java + HorizonActivity.java + android.rs dlopen handoff + native_builds.rs + jar_transpiler.rs + mod_api.rs
+        # 5. NativeMods.java + GalaxyActivity.java + android.rs dlopen handoff + native_builds.rs + jar_transpiler.rs + mod_api.rs
         self.assertIn("static final int TRIES = 2;", native_mods_java)
         self.assertIn('Os.setenv("HORIZON_GAME_LIBRARY", build.getPath(), true);', activity_java)
         self.assertIn("System.load(build.getPath());", activity_java)
@@ -870,8 +872,9 @@ class LauncherOverhaulTests(unittest.TestCase):
         ui_theme_rs = _read_repo_file("crates/horizon-client/src/ui_theme.rs")
         self.assertIn("PIXEL_MEDIUM", ui_theme_rs)
         self.assertIn("release_launcher_caches", ui_theme_rs)
-        self.assertIn("Diamond Launcher", launcher_pages)
-        self.assertIn("https://discord.gg/CjyWBu2mC7", launcher_pages)
+        self.assertNotIn("Diamond Launcher", launcher_pages)
+        self.assertNotIn("ARCHIVING SOON", launcher_pages)
+        self.assertNotIn("https://discord.gg/CjyWBu2mC7", launcher_pages)
 
     def test_realtime_hmod_runtime_shader_fps_gles_mouse_and_button_shapes(self):
         # 1. native_hooks.rs must satisfy hook_points_stay_hookable (no #[cfg] or ! before #[cfg(test)])
@@ -1372,16 +1375,25 @@ class LauncherOverhaulTests(unittest.TestCase):
         # 3. Verify Jetpack Compose Material You Dashboard (Hero Split Button, 2-Column Bento Grid, Single Discord/GitHub, Stadium Nav Rail)
         lp_rs = _read_repo_file("crates/horizon-client/src/android/launcher_pages.rs")
         self.assertIn("ui.m3_tonal_card(content_x, card_y, content_w, hero_h, 18.0, true);", lp_rs)
-        self.assertIn('"Horizon Mod Engine"', lp_rs)
+        self.assertIn('"Galaxy Mod Engine"', lp_rs)
         self.assertIn('"Installed Mods"', lp_rs)
         self.assertIn('"Browse Mods"', lp_rs)
         self.assertIn('"Build Native .so"', lp_rs)
 
-        compose_kt = _read_repo_file("packaging/android/compose/HorizonComposeLauncher.kt")
+        compose_kt = _read_repo_file("packaging/android/compose/GalaxyComposeLauncher.kt")
         self.assertIn("fun rememberPixelifySansFontFamily(", compose_kt)
-        self.assertIn("fun HorizonArchiveMigrationNoticeCard(", compose_kt)
-        self.assertIn("fun HorizonComposeLauncherApp(", compose_kt)
+        self.assertIn("fun GalaxySupernovaBannerCard(", compose_kt)
+        self.assertIn("fun GalaxyComposeLauncherApp(", compose_kt)
         self.assertIn("fun AnimatedMaterialYouAuroraBackground(", compose_kt)
+
+    def test_galaxy_rebrand_manifest_and_package(self) -> None:
+        manifest_xml = _read_repo_file("packaging/android/AndroidManifest.xml")
+        self.assertIn('android:label="Galaxy Launcher"', manifest_xml)
+        self.assertIn("com.galaxy.launcher.GalaxyActivity", manifest_xml)
+        self.assertIn("com.galaxy.launcher.GalaxyDocumentsProvider", manifest_xml)
+        build_gradle = _read_repo_file("packaging/android/build.gradle")
+        self.assertIn("namespace 'com.galaxy.launcher'", build_gradle)
+        self.assertIn("getOrElse('com.galaxy.launcher')", build_gradle)
 
 
 if __name__ == "__main__":

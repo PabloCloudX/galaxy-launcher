@@ -1,7 +1,7 @@
-package dev.horizon.android;
+package com.galaxy.launcher;
 
 /** SAF result callback only. The native activity, UI and file operations stay Rust. */
-public final class HorizonActivity extends android.app.NativeActivity {
+public final class GalaxyActivity extends android.app.NativeActivity {
     private static final int REQUEST_MOD_PERMISSIONS = 3;
     private static final String RELEASE_SIGNER =
             "b83e95a3ff2ff82509300f132506d61b1ca3572a61e80b8588f8be815f7b9b05";
@@ -163,7 +163,7 @@ public final class HorizonActivity extends android.app.NativeActivity {
                         if (launch == null) {
                             launch =
                                     new android.content.Intent(
-                                            HorizonActivity.this, HorizonActivity.class);
+                                            GalaxyActivity.this, GalaxyActivity.class);
                         }
                         launch.addFlags(
                                 android.content.Intent.FLAG_ACTIVITY_NEW_TASK
@@ -351,8 +351,8 @@ public final class HorizonActivity extends android.app.NativeActivity {
 
     public static void applyHighRefreshRate(final android.app.Activity activity, final int preferredHz) {
         if (activity == null) return;
-        if (activity instanceof HorizonActivity) {
-            ((HorizonActivity) activity).preferredRefreshHz = preferredHz;
+        if (activity instanceof GalaxyActivity) {
+            ((GalaxyActivity) activity).preferredRefreshHz = preferredHz;
         }
         activity.runOnUiThread(new Runnable() {
             @Override public void run() {
@@ -360,8 +360,8 @@ public final class HorizonActivity extends android.app.NativeActivity {
                     android.view.Window window = activity.getWindow();
                     if (window == null) return;
                     android.view.Display display = null;
-                    if (activity instanceof HorizonActivity) {
-                        display = ((HorizonActivity) activity).resolveDisplay();
+                    if (activity instanceof GalaxyActivity) {
+                        display = ((GalaxyActivity) activity).resolveDisplay();
                     }
                     if (display == null) {
                         display = window.getWindowManager().getDefaultDisplay();
@@ -398,8 +398,8 @@ public final class HorizonActivity extends android.app.NativeActivity {
                         lp.preferredRefreshRate = targetRate;
                         window.setAttributes(lp);
                     }
-                    if (activity instanceof HorizonActivity) {
-                        HorizonActivity ha = (HorizonActivity) activity;
+                    if (activity instanceof GalaxyActivity) {
+                        GalaxyActivity ha = (GalaxyActivity) activity;
                         ha.targetRefreshRate = targetRate;
                         applySurfaceFrameRate(ha.surfaceHolder, targetRate);
                     }
@@ -425,7 +425,7 @@ public final class HorizonActivity extends android.app.NativeActivity {
             }
             nativeDocumentResult(request, result, uri == null ? null : uri.toString());
         } catch (Throwable err) {
-            android.util.Log.e("HorizonActivity", "onActivityResult failed", err);
+            android.util.Log.e("GalaxyActivity", "onActivityResult failed", err);
             try {
                 nativeDocumentResult(request, 0, null);
             } catch (Throwable ignored) {}
@@ -512,7 +512,7 @@ public final class HorizonActivity extends android.app.NativeActivity {
             }
             return destFolder.getName();
         } catch (Throwable err) {
-            android.util.Log.e("HorizonActivity", "copyFolderTree failed", err);
+            android.util.Log.e("GalaxyActivity", "copyFolderTree failed", err);
             String msg = err.getMessage();
             return "ERROR: " + (msg != null && !msg.isEmpty() ? msg : err.getClass().getSimpleName());
         }
@@ -582,7 +582,7 @@ public final class HorizonActivity extends android.app.NativeActivity {
         try {
             childrenUri = android.provider.DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentDocId);
         } catch (Throwable e) {
-            android.util.Log.w("HorizonActivity", "Failed to build children URI for " + parentDocId, e);
+            android.util.Log.w("GalaxyActivity", "Failed to build children URI for " + parentDocId, e);
             return;
         }
         String[] projection = new String[] {
@@ -602,12 +602,12 @@ public final class HorizonActivity extends android.app.NativeActivity {
                             entries.add(new String[]{childDocId, childName, mimeType != null ? mimeType : ""});
                         }
                     } catch (Throwable rowErr) {
-                        android.util.Log.w("HorizonActivity", "Skipped malformed cursor row", rowErr);
+                        android.util.Log.w("GalaxyActivity", "Skipped malformed cursor row", rowErr);
                     }
                 }
             }
         } catch (Throwable queryErr) {
-            android.util.Log.w("HorizonActivity", "Failed querying children for " + parentDocId, queryErr);
+            android.util.Log.w("GalaxyActivity", "Failed querying children for " + parentDocId, queryErr);
             return;
         }
 
@@ -628,7 +628,7 @@ public final class HorizonActivity extends android.app.NativeActivity {
                     if (!subDir.exists()) subDir.mkdirs();
                     copyFolderChildren(resolver, treeUri, childDocId, subDir, depth + 1, fileCount);
                 } catch (Throwable dirErr) {
-                    android.util.Log.w("HorizonActivity", "Failed copying subfolder " + childName, dirErr);
+                    android.util.Log.w("GalaxyActivity", "Failed copying subfolder " + childName, dirErr);
                 }
             } else {
                 if (++fileCount[0] > 20000) break;
@@ -650,7 +650,7 @@ public final class HorizonActivity extends android.app.NativeActivity {
                         }
                     }
                 } catch (Throwable fileErr) {
-                    android.util.Log.w("HorizonActivity", "Skipped unreadable file " + childName, fileErr);
+                    android.util.Log.w("GalaxyActivity", "Skipped unreadable file " + childName, fileErr);
                 }
                 sCopyFilesDone = fileCount[0];
             }
@@ -678,7 +678,7 @@ public final class HorizonActivity extends android.app.NativeActivity {
                     return;
                 }
             } catch (Throwable err) {
-                android.util.Log.w("HorizonActivity", "Failed checking unknown-sources permission", err);
+                android.util.Log.w("GalaxyActivity", "Failed checking unknown-sources permission", err);
             }
         }
         new Thread(new Runnable() {
@@ -739,15 +739,15 @@ public final class HorizonActivity extends android.app.NativeActivity {
                                         appContext.startActivity(confirmIntent);
                                         return;
                                     } catch (Throwable err) {
-                                        android.util.Log.e("HorizonActivity", "Failed to open install confirmation", err);
+                                        android.util.Log.e("GalaxyActivity", "Failed to open install confirmation", err);
                                     }
                                 }
                             } else if (status == android.content.pm.PackageInstaller.STATUS_SUCCESS) {
-                                android.util.Log.i("HorizonActivity", "APK update installed successfully");
+                                android.util.Log.i("GalaxyActivity", "APK update installed successfully");
                             } else {
                                 String msg = intent.getStringExtra(
                                         android.content.pm.PackageInstaller.EXTRA_STATUS_MESSAGE);
-                                android.util.Log.w("HorizonActivity", "APK install status " + status + ": " + msg);
+                                android.util.Log.w("GalaxyActivity", "APK install status " + status + ": " + msg);
                             }
                             try {
                                 appContext.unregisterReceiver(this);
@@ -773,7 +773,7 @@ public final class HorizonActivity extends android.app.NativeActivity {
                     session.commit(pendingIntent.getIntentSender());
                     committed = true;
                 } catch (Throwable error) {
-                    android.util.Log.e("HorizonActivity", "Failed to launch package installer", error);
+                    android.util.Log.e("GalaxyActivity", "Failed to launch package installer", error);
                     if (session != null && !committed) {
                         try {
                             session.abandon();

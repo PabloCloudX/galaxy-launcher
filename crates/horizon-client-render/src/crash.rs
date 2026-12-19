@@ -143,7 +143,7 @@ impl Report {
     pub fn text(&self) -> String {
         let comment = COMMENTS[self.time.timestamp().rem_euclid(COMMENTS.len() as i64) as usize];
         let mut out = String::new();
-        let _ = writeln!(out, "---- Horizon Crash Report ----");
+        let _ = writeln!(out, "---- Galaxy Launcher Crash Report ----");
         let _ = writeln!(out, "// {comment}\n");
         let _ = writeln!(out, "Time: {}", self.time.format("%Y-%m-%d %H:%M:%S"));
         let _ = writeln!(out, "Description: {}\n", self.description);
@@ -306,7 +306,7 @@ fn memory() -> String {
 /// server renders nothing: it leaves out the render settings it read from options.txt.
 pub fn system_details(side: &str) -> Vec<(String, String)> {
     let mut out = vec![
-        ("Horizon Version".to_owned(), version()),
+        ("Galaxy Launcher Version".to_owned(), version()),
         (
             "Minecraft Version".to_owned(),
             horizon_core::VANILLA_VERSION.to_owned(),
@@ -337,7 +337,7 @@ fn thread_name(side: &str) -> String {
 
 /// What starts the stderr line naming a saved report, the path follows: the Launch API's
 /// promise to launchers (docs/api/launch.md), so it never changes within a line of that API.
-pub const SAVED_LINE: &str = "Horizon: crash report saved to ";
+pub const SAVED_LINE: &str = "Galaxy Launcher: crash report saved to ";
 
 /// Writes the report and tells where it is; the log gets the error too.
 fn deliver(home: &Path, report: Report) -> Option<PathBuf> {
@@ -348,7 +348,7 @@ fn deliver(home: &Path, report: Report) -> Option<PathBuf> {
     crate::logging::write_only(
         log::Level::Error,
         &format!(
-            "Horizon crashed: {}\n{}",
+            "Galaxy Launcher crashed: {}\n{}",
             report.error,
             report
                 .stack
@@ -366,7 +366,7 @@ fn deliver(home: &Path, report: Report) -> Option<PathBuf> {
             Some(path)
         }
         Err(e) => {
-            eprintln!("Horizon: could not save a crash report: {e}");
+            eprintln!("Galaxy Launcher: could not save a crash report: {e}");
             eprintln!("{}", report.text());
             None
         }
@@ -683,7 +683,7 @@ mod tests {
             thread: "Render thread".into(),
             side: "client",
             details: vec![
-                ("Horizon Version".into(), "0.1.0 (abc1234)".into()),
+                ("Galaxy Launcher Version".into(), "0.1.0 (abc1234)".into()),
                 ("Minecraft Version".into(), "26.1.1".into()),
                 ("Graphics Adapter".into(), "AMD Radeon RX 6700 XT".into()),
             ],
@@ -699,7 +699,7 @@ mod tests {
             "crash-2026-10-14_09.05.07-client.txt"
         );
         let text = r.text();
-        assert!(text.starts_with("---- Horizon Crash Report ----\n// "));
+        assert!(text.starts_with("---- Galaxy Launcher Crash Report ----\n// "));
         assert!(text.contains("Time: 2026-10-14 09:05:07\nDescription: Unexpected error\n"));
         assert!(text.contains(
             "panicked at crates/horizon-client/src/game.rs:42:5:\nboom\n\
@@ -708,7 +708,7 @@ mod tests {
         assert!(text.contains(
             "-- System Details --\nDetails:\n\
              \tThread: Render thread\n\
-             \tHorizon Version: 0.1.0 (abc1234)\n\
+             \tGalaxy Launcher Version: 0.1.0 (abc1234)\n\
              \tMinecraft Version: 26.1.1\n\
              \tGraphics Adapter: AMD Radeon RX 6700 XT\n"
         ));

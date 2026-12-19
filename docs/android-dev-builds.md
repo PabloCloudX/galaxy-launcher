@@ -7,7 +7,7 @@ Pull requests never receive the signing key or trigger this workflow.
 
 These APKs use the optimized Rust `release` profile (including ThinLTO), public
 payload checks and official resource downloads. The package is
-`dev.horizon.android.dev`, separate from the normal release, and the visible
+`com.galaxy.launcher.dev`, separate from the normal release, and the visible
 version contains the run number and source commit. Test data is separate;
 worlds and accounts are not automatically copied from the release app.
 The workflow does not publish GitHub Releases or send Discord messages.
@@ -23,8 +23,8 @@ A dedicated dev key is optional. When `ANDROID_DEV_KEYSTORE_BASE64` exists it
 takes precedence over the release key. To create one, in PowerShell:
 
 ```powershell
-keytool -genkeypair -keystore "$env:TEMP/horizon-ci-dev.keystore" -storepass android -keypass android -alias androiddebugkey -keyalg RSA -validity 10000 -dname "CN=Horizon Android Dev CI"
-[Convert]::ToBase64String([IO.File]::ReadAllBytes("$env:TEMP/horizon-ci-dev.keystore")) | Set-Clipboard
+keytool -genkeypair -keystore "$env:TEMP/galaxy-ci-dev.keystore" -storepass android -keypass android -alias androiddebugkey -keyalg RSA -validity 10000 -dname "CN=Galaxy Launcher Dev CI"
+[Convert]::ToBase64String([IO.File]::ReadAllBytes("$env:TEMP/galaxy-ci-dev.keystore")) | Set-Clipboard
 ```
 
 In repository Settings → Secrets and variables → Actions, add

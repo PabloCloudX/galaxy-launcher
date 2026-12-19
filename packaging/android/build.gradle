@@ -9,10 +9,10 @@ def releaseKeyPassword = System.getenv('HORIZON_ANDROID_KEY_PASSWORD')
 def hasReleaseKey = releaseKeyStore && releaseKeyStorePassword && releaseKeyAlias && releaseKeyPassword
 
 android {
-    namespace 'dev.horizon.android'
+    namespace 'com.galaxy.launcher'
     compileSdk 35
     defaultConfig {
-        applicationId providers.gradleProperty('appId').getOrElse('com.goydevv.horizon')
+        applicationId providers.gradleProperty('appId').getOrElse('com.galaxy.launcher')
         minSdk providers.gradleProperty('minSdk').getOrElse('28').toInteger()
         targetSdk 35
         versionCode providers.gradleProperty('devVersionCode').getOrElse('31').toInteger()

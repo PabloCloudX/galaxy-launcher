@@ -3,7 +3,7 @@
 //! (native-mods.yml) and published as assets of the native-builds release, the organisation's
 //! repository's and Horizon's own both asked (horizon_releases). This card lists the
 //! builds for this version, downloads one (its SHA-256 checked against the build's JSON), and
-//! chooses it for the next start: HorizonActivity loads it in place of the APK's library
+//! chooses it for the next start: GalaxyActivity loads it in place of the APK's library
 //! (NativeMods.java). It also stops using one, asks GitHub for another set (an issue the player
 //! submits), and says when the activity set a build aside.
 use super::Game;
@@ -103,7 +103,7 @@ fn chosen() -> Option<String> {
     (!name.is_empty()).then(|| name.to_owned())
 }
 
-/// The build this game runs, when it is one (HorizonActivity names it).
+/// The build this game runs, when it is one (GalaxyActivity names it).
 fn running() -> Option<String> {
     let path = PathBuf::from(std::env::var_os("HORIZON_GAME_LIBRARY")?);
     Some(path.parent()?.file_name()?.to_string_lossy().into_owned())
@@ -135,7 +135,7 @@ fn get(url: &str, version: &str) -> Result<ureq::Response, String> {
         .timeout_read(Duration::from_secs(30))
         .build()
         .get(url)
-        .set("User-Agent", &format!("Horizon/{version}"))
+        .set("User-Agent", &format!("GalaxyLauncher/{version}"))
         .call()
         .map_err(|e| e.to_string())
 }
@@ -174,7 +174,7 @@ fn download(build: &Build, version: &str, shared: &Mutex<Shared>) -> Result<Stri
         .map_err(|e| e.to_string())?;
     let about: serde_json::Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
     if about["version"].as_str() != Some(version) {
-        return Err(format!("That build is not for Horizon {version}."));
+        return Err(format!("That build is not for Galaxy Launcher {version}."));
     }
     let want = about["sha256"].as_str().unwrap_or_default().to_owned();
     if want.len() != 64 {
@@ -419,7 +419,7 @@ pub fn compile_profile_blocking(
             let _ = std::fs::remove_dir_all(entry.path());
         }
     }
-    progress("Ready! HorizonActivity will load libhorizon_android.so on next Play.", 1.0);
+    progress("Ready! GalaxyActivity will load libhorizon_android.so on next Play.", 1.0);
     Ok((name, mod_ids))
 }
 
@@ -803,7 +803,7 @@ impl Game<'_> {
                     "Native mods".to_owned(),
                     format!(
                         "{playing}{found} Native mods run with the game's full access. To add \
-                         one, open its .hmod with Horizon and press Compile on its row."
+                         one, open its .hmod with Galaxy Launcher and press Compile on its row."
                     ),
                 )
             }
@@ -823,7 +823,7 @@ impl Game<'_> {
                     } else {
                         format!("{} is ready", label(name))
                     },
-                    "It plays from the next start. If it closes before it shows, Horizon starts \
+                    "It plays from the next start. If it closes before it shows, Galaxy Launcher starts \
                      without it the time after."
                         .into(),
                 )
@@ -837,10 +837,10 @@ impl Game<'_> {
                 (
                     format!("Compile {id}?"),
                     "A native mod runs with the game's full access: it can do anything the game \
-                     can on this phone, so only compile mods you trust. It is sent to Horizon's \
+                     can on this phone, so only compile mods you trust. It is sent to Galaxy Launcher's \
                      build server, which compiles the game with your native mods in a few \
                      minutes; then the game restarts with them. If it closes before it shows, \
-                     Horizon starts without it the time after."
+                     Galaxy Launcher starts without it the time after."
                         .to_owned(),
                 )
             }

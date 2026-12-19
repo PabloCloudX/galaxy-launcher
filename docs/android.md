@@ -1,13 +1,17 @@
-# Horizon on Android
+# Galaxy Launcher on Android
 
-Horizon Android is a native Rust/wgpu client for Minecraft Java **26.3**.
-It downloads the required resources on the device and supports single player
-and Java multiplayer. It does not run arbitrary Minecraft JAR versions.
+Galaxy Launcher is a native Rust/wgpu client for Minecraft Java **26.3**, built
+from the Horizon Android engine. It downloads the required resources on the
+device and supports single player and Java multiplayer. It does not run
+arbitrary Minecraft JAR versions.
+
+Galaxy Launcher is a branded fork of Horizon Android; upstream attribution is in
+[NOTICE](../NOTICE).
 
 ## Install and play
 
-1. Install the APK matching the device architecture from [Releases](https://github.com/GoyDevv/Horizon-Android/releases).
-2. Open Horizon and choose **Download Minecraft 26.3**.
+1. Install the APK matching the device architecture from [Releases](https://github.com/galaxy-launcher/galaxy-launcher/releases).
+2. Open Galaxy Launcher and choose **Download Minecraft 26.3**.
 3. Wait for resource verification and installation, then choose **Play**.
 
 The first installation downloads approximately 500 MiB, including sounds.
@@ -108,9 +112,28 @@ recovery and can sit left or right of the hotbar.
 Action to choose a keyboard key, or press a physical key while the picker is open.
 For example, a Z button holds Z until its finger is released, using the same
 key bindings as a keyboard. Position, size and opacity are editable per scheme.
-Up to 32 custom buttons are supported, including duplicate keys. Removing a
+Up to 32 custom buttons are supported, including duplicate keys. Each custom
+button can bind up to four keys or actions (multi-key macros). Removing a
 custom button deletes that binding; removing a built-in hides it. Done saves;
-Cancel/Android Back restores the previous layout. Multi-key macros are not implemented.
+Cancel/Android Back restores the previous layout.
+
+### PojavControl layouts
+
+Galaxy Launcher imports PojavLauncher control layouts (`.json`, schema v1–v8)
+from the same **Import** button in Touch Controls. The file is detected
+automatically, converted to a **Galaxy Touch** preset and saved in
+`controls/goycontrol/`. GLFW keycodes map to Galaxy input bindings (up to four
+per button), and Pojav options map to Galaxy Touch settings: colors, opacity,
+stroke, corner radius, toggle, swipeable, pass-through, game/menu visibility,
+drawers/sub-buttons, joystick `absolute`/`forwardLock`, and the special keys
+(keyboard, toggle controls, mouse buttons, virtual mouse, scroll and menu).
+`-9` (Pojav app menu) maps to Escape/pause because Galaxy Launcher does not
+expose Pojav's navigation drawer in-game. Only the first joystick in a layout
+is mapped to the Galaxy Touch movement control; additional joysticks and
+buttons beyond the 32-button limit are reported as skipped. Pojav's keyboard
+special key opens chat with the system keyboard in-game (there is no separate
+raw-keystroke IME overlay). See [the PojavControl schema notes](pojav-control-schema.md)
+for exact field and conversion details.
 
 The top row includes F3, chat, pause, Options and F5 perspective. The auxiliary
 `...` drawer retains F1–F12 and other Java keys. Multiple fingers or **Hold F3**
@@ -168,7 +191,7 @@ launcher entry; TV support is experimental and analog gamepad axes are not conne
 ### Screenshots
 
 F2 keeps the original PNG in the profile and publishes a copy to
-**Pictures/HorizonAndroid** through Android MediaStore. Android 10+ needs no
+**Pictures/GalaxyLauncher** through Android MediaStore. Android 10+ needs no
 storage permission. Android 8.1–9 asks for storage permission when first saving;
 if access is denied, the profile copy remains available. Gallery publication runs
 outside the render thread and reports success or failure in game chat.
@@ -208,7 +231,7 @@ python tools/android_build.py --abi x86_64 --public
 Windows discovers `%LOCALAPPDATA%/Android/Sdk` and Android Studio's JDK. Otherwise
 set `ANDROID_HOME`/`JAVA_HOME` or pass `--sdk`/`--java-home`. `--gradle` selects a
 Gradle executable. Public APKs are written to
-`.local/android/apk/<abi>/horizon-android-public.apk`; signing material stays in
+`.local/android/apk/<abi>/galaxy-launcher-public.apk`; signing material stays in
 `.local/android/`. Keep the signing key to allow updates over an existing install.
 
 Each APK contains one `libhorizon_android.so`, using the NativeActivity winit

@@ -11,7 +11,7 @@ service does it and the phone swaps in the result:
    `game/build_mining.rs`).
 3. **The download.** The game's library comes back, is checked against its SHA-256, and is chosen for the next start
    (`files/native/current`). A dropped download goes on from where it stopped.
-4. **The swap.** At the next start `HorizonActivity` loads the chosen library in place of the APK's own
+4. **The swap.** At the next start `GalaxyActivity` loads the chosen library in place of the APK's own
    (`NativeMods.java`), so Java's native methods bind to it. NativeActivity still loads the APK's library: its entry
    point is `horizon_on_create` (the manifest's `android.app.func_name`, `android_lib.rs`), which finds the chosen
    build already loaded (`HORIZON_GAME_LIBRARY`) and starts the game there. Activity and game share one library.
@@ -40,7 +40,7 @@ the app holds the permission and asks the player, and the mod stays as its maker
 mod's source with `native_mod_permissions.py` and writes what it needs in `build.json` (the mod's `permissions`, and
 all of them at the top). Today that is `microphone`: capturing sound through cpal (`build_input_stream`,
 `default_input_device`...), AAudio, Oboe, OpenSL ES or Android's `AudioRecord`. Once a build with such a mod shows its
-first frame, Horizon says which mod wants what, then hands it to Android's own question (HorizonActivity
+first frame, Horizon says which mod wants what, then hands it to Android's own question (GalaxyActivity
 `askModPermissions`); Not now is remembered for that build. The manifest declares `RECORD_AUDIO` for this, and nothing
 asks for it without such a mod.
 

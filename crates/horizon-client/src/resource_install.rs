@@ -93,7 +93,7 @@ pub fn install(bundle: &Bundle, home: &Path, progress: impl Fn(u64, u64)) -> Res
         fs::create_dir(&staging)?;
         extract(&download, &staging)?;
         if !staging.join("horizon-resources.json").is_file() {
-            return Err("Bundle has no Horizon resources manifest".into());
+            return Err("Bundle has no Galaxy Launcher resources manifest".into());
         }
         let target = versions.join(&bundle.version);
         if target.exists() {

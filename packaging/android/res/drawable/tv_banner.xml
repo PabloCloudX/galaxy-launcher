@@ -1,12 +1,31 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Horizon sunset mark; scalable TV launcher banner, no game assets. -->
+<!-- Galaxy Launcher supernova mark; scalable TV launcher banner, no game assets. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="320dp" android:height="180dp"
     android:viewportWidth="320" android:viewportHeight="180">
-    <path android:fillColor="#1B1740" android:pathData="M0,0h320v180h-320z" />
-    <path android:fillColor="#3A2A6E" android:pathData="M0,96h320v84h-320z" />
-    <path android:fillColor="#FFDD8F" android:pathData="M112,104a48,48 0 0 1 96,0z" />
-    <path android:fillColor="#E8A56A" android:pathData="M112,92h96v4h-96z" />
-    <path android:fillColor="#E8A56A" android:pathData="M120,100h80v4h-80z" />
-    <path android:fillColor="#0C1030" android:pathData="M0,128h60v52h-60z M72,118h44v62h-44z M128,134h64v46h-64z M204,112h40v68h-40z M256,126h64v54h-64z" />
+    <path android:fillColor="#06050F" android:pathData="M0,0h320v180h-320z" />
+    <path android:fillColor="#0D0A1B" android:fillAlpha="0.85" android:pathData="M0,0h320v90h-320z" />
+    <!-- Nebula glows -->
+    <path android:fillColor="#3A1233" android:fillAlpha="0.85" android:pathData="M160,90m-98,0a98,98 0 1,0 196,0a98,98 0 1,0 -196,0" />
+    <path android:fillColor="#7A4DFF" android:fillAlpha="0.42" android:pathData="M160,90m-128,0a128,128 0 1,0 256,0a128,128 0 1,0 -256,0" />
+    <path android:fillColor="#FF5CD6" android:fillAlpha="0.45" android:pathData="M160,90m-64,0a64,64 0 1,0 128,0a64,64 0 1,0 -128,0" />
+    <!-- Sparkles -->
+    <path android:fillColor="#FFC66D" android:pathData="M252,36L254.4,43.6L262,46L254.4,48.4L252,56L249.6,48.4L242,46L249.6,43.6Z" />
+    <path android:fillColor="#7DE8FF" android:fillAlpha="0.75" android:pathData="M68,44L69.6,49.4L75,51L69.6,52.6L68,58L66.4,52.6L61,51L66.4,49.4Z" />
+    <path android:fillColor="#F2FDFF" android:fillAlpha="0.7" android:pathData="M70,132L71,135L74,136L71,137L70,140L69,137L66,136L69,135Z" />
+    <!-- Orbital ring -->
+    <group android:rotation="-22" android:pivotX="160" android:pivotY="90">
+        <path android:strokeColor="#7DE8FF" android:strokeAlpha="0.28" android:strokeWidth="11"
+            android:fillColor="#00000000" android:pathData="M92,90a68,27 0 1,0 136,0a68,27 0 1,0 -136,0" />
+        <path android:strokeColor="#7DE8FF" android:strokeWidth="4"
+            android:fillColor="#00000000" android:pathData="M92,90a68,27 0 1,0 136,0a68,27 0 1,0 -136,0" />
+    </group>
+    <!-- Diffraction rays -->
+    <path android:fillColor="#7DE8FF" android:fillAlpha="0.26" android:pathData="M34,90h252v6h-252z M157,8h6v164h-6z" />
+    <path android:fillColor="#7DE8FF" android:fillAlpha="0.85" android:pathData="M22,90h276v2.5h-276z M158.75,14h2.5v152h-2.5z" />
+    <path android:fillColor="#7DE8FF" android:fillAlpha="0.5" android:pathData="M116,46L121,52L225,134L220,128Z M204,46L199,52L95,134L100,128Z" />
+    <!-- White-hot core -->
+    <path android:fillColor="#7DE8FF" android:fillAlpha="0.35" android:pathData="M160,90m-42,0a42,42 0 1,0 84,0a42,42 0 1,0 -84,0" />
+    <path android:fillColor="#F2FDFF" android:pathData="M160,90m-19,0a19,19 0 1,0 38,0a19,19 0 1,0 -38,0" />
+    <path android:fillColor="#FFFFFF" android:pathData="M160,90m-11,0a11,11 0 1,0 22,0a11,11 0 1,0 -22,0" />
 </vector>

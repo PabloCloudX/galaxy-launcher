@@ -14,7 +14,7 @@ use std::cell::RefCell;
 pub const ID: &str = "zoom";
 pub const VERSION: &str = "2.0.0";
 pub const DESCRIPTION: &str =
-    "Hold a key to zoom in; the mouse wheel changes the zoom while you hold it. Horizon's own.";
+    "Hold a key to zoom in; the mouse wheel changes the zoom while you hold it. Galaxy's own.";
 /// The key's name, and its default.
 pub const KEY: &str = "zoom";
 pub const DEFAULT_KEY: &str = "key.keyboard.z";

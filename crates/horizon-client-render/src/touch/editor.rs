@@ -695,7 +695,7 @@ impl TouchControls {
             }
             if layout::contains([0.32, 0.88, 0.36, 0.07], p) {
                 if idx < self.settings.custom_buttons.len() {
-                    self.settings.custom_buttons.remove(idx);
+                    self.remove_custom_button(idx);
                 }
                 e.selected_custom = None;
                 e.drag = None;
@@ -744,41 +744,71 @@ impl TouchControls {
             let scale = self.settings.button_scale;
             let mirror = self.settings.left_handed;
             let mode_idx = self.settings.mode.index();
+            // Non-Free drawer children derive geometry from their main button; drags adjust
+            // the child's stored offset instead of its ignored standalone center.
+            let aligned_parent = self.settings.custom_buttons.get(index).and_then(|btn| {
+                let link = btn.drawer.as_ref()?;
+                (link.role == layout::DrawerRole::Child
+                    && link.orientation != layout::DrawerOrientation::Free)
+                    .then(|| {
+                        self.settings.custom_buttons.iter().find_map(|pb| {
+                            (pb.is_drawer_main()
+                                && pb
+                                    .drawer
+                                    .as_ref()
+                                    .is_some_and(|main| main.group == link.group))
+                            .then(|| pb.layouts[mode_idx])
+                        })
+                    })
+                    .flatten()
+            });
             if let Some(btn) = self.settings.custom_buttons.get_mut(index) {
-                let place = &mut btn.layouts[mode_idx];
                 match drag {
-                    Drag::Control(offset) => {
-                        let mut center = [p[0] - offset[0], p[1] - offset[1]];
+                    Drag::Control(drag_offset) => {
+                        let mut center = [p[0] - drag_offset[0], p[1] - drag_offset[1]];
                         if mirror {
                             center[0] = 1.0 - center[0];
                         }
                         if self.settings.snap_to_grid {
                             center = center.map(|v| (v * 40.0).round() / 40.0);
                         }
-                        let wr = if place.width_ratio.is_finite() && place.width_ratio > 0.05 {
-                            place.width_ratio
+                        let place = &btn.layouts[mode_idx];
+                        let geom = aligned_parent.unwrap_or(*place);
+                        let wr = if geom.width_ratio.is_finite() && geom.width_ratio > 0.05 {
+                            geom.width_ratio
                         } else {
                             1.0
                         };
-                        let hr = if place.height_ratio.is_finite() && place.height_ratio > 0.05 {
-                            place.height_ratio
+                        let hr = if geom.height_ratio.is_finite() && geom.height_ratio > 0.05 {
+                            geom.height_ratio
                         } else {
                             1.0
                         };
                         let safe_aspect = aspect.max(0.1);
-                        let size = (place.size * scale)
+                        let size = (geom.size * scale)
                             .min(safe_aspect / wr)
                             .min(1.0 / hr)
                             .min(safe_aspect)
                             .min(1.0);
                         let hx = ((size * wr) / safe_aspect / 2.0).min(0.5);
                         let hy = ((size * hr) / 2.0).min(0.5);
-                        place.center = [
+                        let clamped = [
                             center[0].clamp(hx, 1.0 - hx),
                             center[1].clamp(hy, 1.0 - hy),
                         ];
+                        if let Some(parent_raw) = aligned_parent {
+                            if let Some(link) = btn.drawer.as_mut() {
+                                link.offset = [
+                                    clamped[0] - parent_raw.center[0],
+                                    clamped[1] - parent_raw.center[1],
+                                ];
+                            }
+                        } else {
+                            btn.layouts[mode_idx].center = clamped;
+                        }
                     }
                     Drag::Slider(option) => {
+                        let place = &mut btn.layouts[mode_idx];
                         let value = ((p[0] - 0.335) / 0.33).clamp(0.0, 1.0);
                         if *option == 0 {
                             place.size = 0.045 + value * 0.405;

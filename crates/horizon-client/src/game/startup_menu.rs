@@ -1045,6 +1045,32 @@ impl Loading {
         token: &str,
         pressed: bool,
     ) {
+        if token == "action:pojav.keyboard" {
+            if pressed {
+                crate::platform::show("");
+            }
+            return;
+        }
+        if token == "action:pojav.toggle_controls" {
+            if pressed {
+                self.menu.controls.controls_hidden = !self.menu.controls.controls_hidden;
+            }
+            return;
+        }
+        if token == "mouse.scroll.up" || token == "mouse.scroll.down" {
+            if pressed {
+                let y = if token == "mouse.scroll.up" { 1.0 } else { -1.0 };
+                let _ = self.menu_event(
+                    event_loop,
+                    WindowEvent::MouseWheel {
+                        device_id: DeviceId::dummy(),
+                        delta: MouseScrollDelta::LineDelta(0.0, y),
+                        phase: winit::event::TouchPhase::Moved,
+                    },
+                );
+            }
+            return;
+        }
         let b = HudBatch::new(self.menu_size());
         if token == "mouse.virtual.toggle" {
             if pressed {
@@ -1920,6 +1946,9 @@ impl Loading {
                 for (tok, pressed) in self.menu.controls.key_events() {
                     self.startup_dispatch_custom_token(event_loop, &tok, pressed);
                 }
+                if self.menu.controls.take_keyboard_request() {
+                    crate::platform::show("");
+                }
                 if std::mem::take(&mut self.menu.controls.clicked) {
                     self.menu.click_sound(self.settings.volumes);
                 }
@@ -2493,6 +2522,7 @@ impl Loading {
             }
             if !is_goy
                 && (!hud_in_menu
+                    || self.menu.controls.controls_hidden
                     || self.menu.controls.settings.layouts
                         [self.menu.controls.settings.mode.index()]
                     .iter()

@@ -8829,7 +8829,7 @@ impl Game<'_> {
                 }));
                 self.chat_line(
                     horizon_client::text::Text::literal(format!(
-                        "(Horizon cannot show {menu} screens yet)"
+                        "(Galaxy Launcher cannot show {menu} screens yet)"
                     )),
                     horizon_client::chat::ChatSource::Client,
                 );

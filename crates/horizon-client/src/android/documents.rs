@@ -23,6 +23,7 @@ struct Request {
     appearance: Option<crate::skins::library::Kind>,
     target_dir: Option<PathBuf>,
     control_import: bool,
+    pojav_import: Option<horizon_client::touch::pojav::ImportOptions>,
     export_bytes: Option<(Vec<u8>, String)>,
     export_source_path: Option<(PathBuf, String)>,
     home: PathBuf,
@@ -148,6 +149,7 @@ pub fn begin(kind: Kind, home: PathBuf) -> std::result::Result<(), String> {
             appearance: None,
             target_dir: None,
             control_import: false,
+            pojav_import: None,
             export_bytes: None,
             export_source_path: None,
             home,
@@ -194,6 +196,7 @@ pub fn begin_appearance(
             appearance: Some(kind),
             target_dir: None,
             control_import: false,
+            pojav_import: None,
             export_bytes: None,
             export_source_path: None,
             home,
@@ -228,6 +231,7 @@ pub fn begin_into_dir(target_dir: PathBuf) -> std::result::Result<(), String> {
             appearance: None,
             target_dir: Some(target_dir),
             control_import: false,
+            pojav_import: None,
             export_bytes: None,
             export_source_path: None,
             home: PathBuf::new(),
@@ -262,6 +266,7 @@ pub fn begin_folder_into_dir(target_dir: PathBuf) -> std::result::Result<(), Str
             appearance: None,
             target_dir: Some(target_dir),
             control_import: false,
+            pojav_import: None,
             export_bytes: None,
             export_source_path: None,
             home: PathBuf::new(),
@@ -276,8 +281,26 @@ pub fn begin_folder_into_dir(target_dir: PathBuf) -> std::result::Result<(), Str
     Ok(())
 }
 
+/// Landscape viewport/density options used when importing or exporting PojavControl layouts on Android.
+pub fn pojav_layout_options() -> horizon_client::touch::pojav::ImportOptions {
+    let display_size = crate::platform::display_size_px();
+    let density = crate::platform::display_density();
+    let (width_px, height_px) = if display_size.0 >= display_size.1 {
+        display_size
+    } else {
+        (display_size.1, display_size.0)
+    };
+    horizon_client::touch::pojav::ImportOptions {
+        width_px,
+        height_px,
+        density,
+        preferred_scale: 100.0,
+        margin_dp: 2.0,
+    }
+}
+
 /// Opens Android's `ACTION_OPEN_DOCUMENT` picker to import a control preset JSON file,
-/// automatically detect whether it is an `MCPE` or `GoyControl` layout, and save it in the proper directory.
+/// automatically detect whether it is an `MCPE`, `GoyControl`, or `PojavControl` layout, and save it in the proper directory.
 pub fn begin_control_import(game_home: PathBuf) -> std::result::Result<(), String> {
     if busy() {
         return Err("Finish or cancel the current import first".into());
@@ -287,6 +310,7 @@ pub fn begin_control_import(game_home: PathBuf) -> std::result::Result<(), Strin
     let cache = crate::platform::cache_dir()
         .unwrap_or_else(|| game_home.clone())
         .join("control-imports");
+    let pojav_import = pojav_layout_options();
     {
         let mut s = STATE.lock().unwrap_or_else(|e| e.into_inner());
         s.status_title = "Importing control preset...".into();
@@ -297,6 +321,7 @@ pub fn begin_control_import(game_home: PathBuf) -> std::result::Result<(), Strin
             appearance: None,
             target_dir: None,
             control_import: true,
+            pojav_import: Some(pojav_import),
             export_bytes: None,
             export_source_path: None,
             home: game_home,
@@ -308,7 +333,7 @@ pub fn begin_control_import(game_home: PathBuf) -> std::result::Result<(), Strin
         return Err("Android document picker is unavailable".into());
     }
     notice(
-        "Choose a control preset (.json) — auto-detects MCPE or GoyControl",
+        "Choose a control preset (.json) — auto-detects MCPE, Galaxy Touch or PojavControl",
         false,
     );
     Ok(())
@@ -339,6 +364,7 @@ pub fn begin_control_export(
             appearance: None,
             target_dir: None,
             control_import: false,
+            pojav_import: None,
             export_bytes: Some((bytes, suggested_name.clone())),
             export_source_path: None,
             home: game_home,
@@ -382,6 +408,7 @@ pub fn begin_file_export(
             appearance: None,
             target_dir: None,
             control_import: false,
+            pojav_import: None,
             export_bytes: None,
             export_source_path: Some((source_path, suggested_name.clone())),
             home,
@@ -474,7 +501,7 @@ pub fn export_folder_prepared(
 }
 
 /// Called by the approved Activity result bridge, never from a game tick.
-#[unsafe(export_name = "Java_dev_horizon_android_HorizonActivity_nativeDocumentResult")]
+#[unsafe(export_name = "Java_com_galaxy_launcher_GalaxyActivity_nativeDocumentResult")]
 pub extern "system" fn document_result(
     mut env: JNIEnv<'_>,
     activity: JObject<'_>,
@@ -739,7 +766,7 @@ fn stage(request: Request, mut input: std::fs::File, name: String) -> Result<()>
         use std::io::Read;
         set_progress(
             format!("Importing '{name}'..."),
-            "Detecting control layout (MCPE / GoyControl)...",
+            "Detecting control layout (MCPE / Galaxy Touch / PojavControl)...",
             Some(0.5),
         );
         let mut bytes = Vec::new();
@@ -747,8 +774,14 @@ fn stage(request: Request, mut input: std::fs::File, name: String) -> Result<()>
         if CANCEL.load(Ordering::Relaxed) {
             return Err("Import cancelled".into());
         }
-        let meta =
-            horizon_client::touch::Settings::detect_and_import_preset(&request.home, &bytes, &name)?;
+        let default_options = horizon_client::touch::pojav::ImportOptions::default();
+        let options = request.pojav_import.as_ref().unwrap_or(&default_options);
+        let meta = horizon_client::touch::Settings::detect_and_import_preset_with_options(
+            &request.home,
+            &bytes,
+            &name,
+            options,
+        )?;
         notice(
             format!(
                 "Imported {} preset '{}' into {}/{}.json",
@@ -836,7 +869,7 @@ fn stage(request: Request, mut input: std::fs::File, name: String) -> Result<()>
             {
                 set_progress(
                     format!("Compiling mod '{name}'..."),
-                    "Running real-time Horizon Native Compiler...",
+                    "Running real-time Galaxy Module Compiler...",
                     Some(0.92),
                 );
                 let (mod_id, ext) = content_files::read_mod_archive_id(&staged, &name)?;
@@ -860,7 +893,7 @@ fn stage(request: Request, mut input: std::fs::File, name: String) -> Result<()>
                     ) {
                         imported(
                             format!(
-                                "horizon-port-pack: Ported '{}' ({count} mods carried over from {} files)!",
+                                "Galaxy Port Pack: Ported '{}' ({count} mods carried over from {} files)!",
                                 pack.name,
                                 rows.len()
                             ),
@@ -872,7 +905,7 @@ fn stage(request: Request, mut input: std::fs::File, name: String) -> Result<()>
                 if ext == "hpack" {
                     if let Ok(count) = horizon_client::jar_transpiler::install_hpack_modpack(&dest, profile_root) {
                         imported(
-                            format!("Installed Horizon Modpack '{mod_id}' ({count} mods enabled)!"),
+                            format!("Installed Galaxy Modpack '{mod_id}' ({count} mods enabled)!"),
                             Kind::Mods,
                         );
                         return Ok(());
@@ -1044,7 +1077,7 @@ fn stage(request: Request, mut input: std::fs::File, name: String) -> Result<()>
                     )
                 {
                     transpiled_msg = Some(format!(
-                        "horizon-port-pack: Ported '{}' ({count} mods carried over from {} files) — ready in game!",
+                        "Galaxy Port Pack: Ported '{}' ({count} mods carried over from {} files) — ready in game!",
                         pack.name,
                         rows.len()
                     ));
@@ -1052,7 +1085,7 @@ fn stage(request: Request, mut input: std::fs::File, name: String) -> Result<()>
                     && let Ok(count) = horizon_client::jar_transpiler::install_hpack_modpack(&target, &request.home)
                 {
                     transpiled_msg = Some(format!(
-                        "Installed Horizon Modpack '{mod_id}' ({count} mods enabled) — ready in game!"
+                        "Installed Galaxy Modpack '{mod_id}' ({count} mods enabled) — ready in game!"
                     ));
                 } else if ext == "jar"
                     && let Ok(transpiled) = horizon_client::jar_transpiler::transpile_jar_to_horizon_mods(&target, &request.home)

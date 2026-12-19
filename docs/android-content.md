@@ -12,7 +12,7 @@ and **Configuration** for the selected launcher profile, and **Reports**. Files 
 or second copy is needed. Android grants other apps access to documents you select.
 Account files, launcher configuration and prepared game resources are not exposed.
 Reports are read-only and can be copied or shared through Files. Screenshots
-continue to appear in **Pictures/HorizonAndroid**.
+continue to appear in **Pictures/GalaxyLauncher**.
 
 **Configuration** exposes only `options.txt`, `horizon-graphics.txt`,
 `horizon-touch.json` and `horizon-keypad.json`. These are the existing engine

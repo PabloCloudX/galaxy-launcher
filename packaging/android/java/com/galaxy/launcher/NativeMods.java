@@ -1,4 +1,4 @@
-package dev.horizon.android;
+package com.galaxy.launcher;
 
 import android.content.Context;
 import java.io.File;
@@ -16,7 +16,7 @@ import org.json.JSONObject;
 /**
  * The game with native mods (game/native_builds.rs): a build of this version's game library with
  * the player's native mods compiled in, downloaded to files/native/KEY/ and chosen by
- * files/native/current. HorizonActivity loads it in place of the APK's own library. A build made
+ * files/native/current. GalaxyActivity loads it in place of the APK's own library. A build made
  * for another version is never loaded (after an update it waits for its rebuild), and one that
  * stopped twice before its first frame is set aside, with a notice the game shows.
  */
@@ -65,7 +65,7 @@ final class NativeMods {
         }
         if (count >= TRIES) {
             setAside(dir, "The build with native mods closed twice before it showed, so "
-                    + "Horizon started without it.");
+                    + "Galaxy Launcher started without it.");
             return null;
         }
         write(starts, Integer.toString(count + 1));
@@ -132,7 +132,7 @@ final class NativeMods {
     /** The build could not be loaded: set aside, saying why. */
     static void failed(Context context, String why) {
         setAside(dir(context), "The build with native mods could not be loaded (" + why
-                + "), so Horizon started without it.");
+                + "), so Galaxy Launcher started without it.");
     }
 
     static void setAside(Context context, String notice) {

@@ -839,7 +839,7 @@ pub fn compile_hnmod_bundle_realtime(
         title = title_case_id(&mod_id);
     }
     if description.is_empty() {
-        description = format!("Horizon Native Mod ({mod_id} v{version})");
+        description = format!("Galaxy Native Mod ({mod_id} v{version})");
     }
 
     let features: Vec<String> = infer_features_from_id_and_signals(
@@ -1037,7 +1037,7 @@ pub fn transpile_jar_to_horizon_mods_with_progress(
     let mut mod_id = sanitize_mod_id(fallback_stem);
     let mut title = fallback_stem.to_owned();
     let mut version = "1.0.0".to_owned();
-    let mut description = "Auto-compiled from Java .jar by Horizon Native Compiler".to_owned();
+    let mut description = "Auto-compiled from Java .jar by Galaxy Native Compiler".to_owned();
 
     // 1. Parse metadata from fabric.mod.json, quilt.mod.json, META-INF/neoforge.mods.toml, or META-INF/mods.toml
     if let Ok(mut f) = jar.by_name("fabric.mod.json") {
@@ -1717,7 +1717,7 @@ pub fn generate_full_mixin_bundle_files(
     let safe_desc = description
         .lines()
         .next()
-        .unwrap_or("Horizon Native Mod")
+        .unwrap_or("Galaxy Native Mod")
         .replace('\\', "/")
         .replace('"', "'");
     let first_item = items
@@ -2229,7 +2229,7 @@ fn generate_hnmod_rust_source(
         .unwrap_or_else(|| mod_id.to_owned());
 
     format!(
-        r#"//! Auto-compiled by Horizon In-Launcher Java .jar -> .hmod Compiler
+        r#"//! Auto-compiled by Galaxy Launcher Java .jar -> .hmod Compiler
 //! Mod ID: `{mod_id}` ({safe_title})
 //! Extracted Items: {item_count}, Blocks: {block_count}
 
@@ -2304,7 +2304,7 @@ fn mod_tooltip(game: &Game<'_>, stack: &ItemStack, lines: &mut Vec<(Text, u32)>)
         return;
     }}
     if stack.item.starts_with("{mod_id}:") {{
-        lines.push((Text::literal("§d[{safe_title}]§7 Native Horizon Item"), 0xD0BCFF));
+        lines.push((Text::literal("§d[{safe_title}]§7 Native Galaxy Item"), 0xD0BCFF));
     }}
 }}
 
@@ -2747,7 +2747,7 @@ pub fn install_builtin_horizon_mod(
         .map(|(t, d)| (t.to_owned(), d.to_owned()))
         .unwrap_or_else(|| {
             let t = title_case_id(&mod_id);
-            let d = format!("Horizon Native Mod ({t})");
+            let d = format!("Galaxy Native Mod ({t})");
             (t, d)
         });
     let version = "1.0.0".to_owned();

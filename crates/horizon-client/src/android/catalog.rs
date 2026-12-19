@@ -220,7 +220,7 @@ impl Config {
                 config.device.display_hz = 120;
             }
             if config.theme.preset == horizon_client::ui_theme::ThemePreset::ObsidianViolet {
-                config.theme.apply_preset(horizon_client::ui_theme::ThemePreset::EmeraldForest);
+                config.theme.apply_preset(horizon_client::ui_theme::ThemePreset::Supernova);
             }
             config.apply_experimental_to_game(home);
             let _ = config.save(home);
@@ -384,7 +384,7 @@ impl CompilerMode {
     ];
     pub fn label(self) -> &'static str {
         match self {
-            Self::JarMod => "Java .jar -> Horizon",
+            Self::JarMod => "Java .jar -> Galaxy",
             Self::Modpack => "Modpack (.mrpack)",
             Self::DataPackUpgrade => "26.3 Data Pack",
             Self::NativeSoBuild => "Native .so Build",
@@ -784,7 +784,7 @@ impl Catalog {
             compiler_mode: CompilerMode::JarMod,
             compiler_query: String::new(),
             compiler_logs: vec![
-                "horizon-port-pack Native Android Engine ready (API 415 • Schema 1 • Content 0.2).".into(),
+                "Galaxy module compiler ready (API 415 • Schema 1 • Content 0.2).".into(),
                 "Select a Java .jar, Modrinth .mrpack, or 26.2 data pack — or enter a Modrinth mod slug/URL above.".into(),
             ],
             last_port_result: None,
@@ -894,7 +894,7 @@ impl Catalog {
                     horizon_client::content_files::Kind::Shaders => "SHADER",
                 };
                 let ext_tag = if name.ends_with(".hmod") {
-                    "Horizon Mod (.hmod)"
+                    "Galaxy Mod (.hmod)"
                 } else if name.ends_with(".jar") {
                     let stem = name.strip_suffix(".jar").unwrap_or(&name);
                     let cid = horizon_client::jar_transpiler::sanitize_mod_id(stem);
@@ -903,7 +903,7 @@ impl Catalog {
                     }
                     "Java Mod (.jar -> .hmod)"
                 } else if name.ends_with(".hshader") {
-                    "Horizon Shader (.hshader)"
+                    "Galaxy Shader (.hshader)"
                 } else if kind == horizon_client::content_files::Kind::Shaders {
                     "Shader Pack (.zip)"
                 } else {
@@ -1021,13 +1021,13 @@ impl Catalog {
                     size_bytes,
                     badge: "MOD",
                     subtitle: format!(
-                        "Horizon Mod (.hmod)  •  {}  •  {name}",
+                        "Galaxy Mod (.hmod)  •  {}  •  {name}",
                         format_file_size(size_bytes)
                     ),
                 });
             }
         }
-        // Include enabled built-in Horizon mods (ANDROID_BUNDLED) in Installed > Mods.
+        // Include enabled built-in Galaxy modules (ANDROID_BUNDLED) in Installed > Mods.
         for &(b_id, b_title, b_desc) in &horizon_client::mod_list::ANDROID_BUNDLED {
             if on.enabled.contains(b_id) && !on.disabled.contains(b_id) {
                 let b_file = format!("builtin:{b_id}");
@@ -1039,7 +1039,7 @@ impl Catalog {
                         enabled: true,
                         size_bytes: 0,
                         badge: "MOD",
-                        subtitle: format!("Built-in Horizon Mod  •  {b_desc}  •  {b_id}"),
+                        subtitle: format!("Built-in Galaxy Mod  •  {b_desc}  •  {b_id}"),
                     });
                 }
             }
@@ -1072,7 +1072,7 @@ impl Catalog {
                     .is_file();
                 if has_native_hmod && has_hmod {
                     item.subtitle = format!(
-                        "Horizon Mod (.hmod)  •  {}  •  {canon_id}.hmod",
+                        "Galaxy Mod (.hmod)  •  {}  •  {canon_id}.hmod",
                         format_file_size(item.size_bytes)
                     );
                 }
@@ -1969,13 +1969,13 @@ impl Catalog {
             && items.is_empty()
             && self.config.shader_source == crate::shader_catalog::Origin::Horizon
         {
-            "No Horizon shader packs match this search. Try another query or import a .hshader."
+            "No Galaxy shader packs match this search. Try another query or import a .hshader."
                 .into()
         } else if self.page == Page::Shaders
             && self.config.shader_source == crate::shader_catalog::Origin::Horizon
         {
             format!(
-                "{} Horizon Native Shaders (.hshader) — tap Install to activate",
+                "{} Galaxy Native Shaders (.hshader) — tap Install to activate",
                 items.len()
             )
         } else if self.page == Page::Mods {
@@ -1988,7 +1988,7 @@ impl Catalog {
                 .count();
             let total = bundled_matches + items.len();
             format!(
-                "{total} Horizon mods available (10 per page) — tap Install to enable"
+                "{total} Galaxy mods available (10 per page) — tap Install to enable"
             )
         } else {
             format!("{} results — tap Install to download", items.len())
@@ -2050,7 +2050,7 @@ impl Catalog {
                     {
                         continue;
                     }
-                    let hay = format!("{id} {title} {summary} horizon").to_lowercase();
+                    let hay = format!("{id} {title} {summary} galaxy horizon").to_lowercase();
                     if words.iter().all(|w| hay.contains(w)) {
                         combined.push(Project {
                             source: browser::SourceId::Horizon,
@@ -2058,7 +2058,7 @@ impl Catalog {
                             slug: id.to_owned(),
                             title: title.to_owned(),
                             summary: summary.to_owned(),
-                            author: "Horizon".into(),
+                            author: "Galaxy".into(),
                             downloads,
                             page: format!("https://playhorizon.dev/mods/{id}"),
                             icon: Some(format!("https://horizon-rust.github.io/horizon-mods/icons/{id}.png")),
@@ -2100,7 +2100,7 @@ impl Catalog {
                 .read_to_end(&mut bytes)
                 .map_err(|e| e.to_string())?;
             if bytes.len() > 32 * 1024 * 1024 {
-                return Err("Horizon mod exceeds 32 MiB".into());
+                return Err("Galaxy mod exceeds 32 MiB".into());
             }
             *progress.lock().unwrap_or_else(|e| e.into_inner()) = 0.85;
             let dir = game.join("horizon-mods");
@@ -2159,8 +2159,8 @@ impl Catalog {
         let cancelled = self.cancelled.clone();
         let status = match (project.kind, project.source) {
             (Kind::Shader, browser::SourceId::Modrinth) => "Downloading shader pack ZIP...",
-            (Kind::Shader, browser::SourceId::Horizon) => "Installing Horizon Native Shader (.hshader)...",
-            (Kind::Mod, _) => "Installing Horizon mod package...",
+            (Kind::Shader, browser::SourceId::Horizon) => "Installing Galaxy Native Shader (.hshader)...",
+            (Kind::Mod, _) => "Installing Galaxy mod package...",
             _ => "Checking compatibility and downloading...",
         };
         self.job(status, move || {
@@ -2486,7 +2486,7 @@ impl Catalog {
                         payload.len()
                     ),
                     format!(
-                        "Target ABI: arm64-v8a • Horizon rev {} • Mixins rev {} • Hooks API 415",
+                        "Target ABI: arm64-v8a • Galaxy rev {} • Mixins rev {} • Hooks API 415",
                         &horizon_client::jar_transpiler::DEFAULT_HORIZON_REV[..10],
                         &horizon_client::jar_transpiler::DEFAULT_MIXINS_REV[..10],
                     ),
@@ -2495,7 +2495,7 @@ impl Catalog {
                     } else {
                         format!("Permissions recorded in build.json: {perms_list}")
                     },
-                    "Wrote native/compiled-local/build.json & bundles.bin — ready for HorizonActivity / NativeMods.java.".into(),
+                    "Wrote native/compiled-local/build.json & bundles.bin — ready for GalaxyActivity / NativeMods.java.".into(),
                 ];
                 self.status = format!(
                     "Built native mod bundle ({mod_count} mods: {mods_list})!"
@@ -2521,7 +2521,7 @@ impl Catalog {
         let game = self.config.game_home(home);
         let mode = self.compiler_mode;
         self.downloading = Some((browser::SourceId::Modrinth, format!("compiler:{q}")));
-        self.downloading_title = format!("horizon-port-pack: {q}");
+        self.downloading_title = format!("Galaxy compiler: {q}");
         self.downloading_size_mib = 4.2;
         self.transfer.reset();
         self.paused.store(false, Ordering::Relaxed);
@@ -2530,7 +2530,7 @@ impl Catalog {
         let progress = self.progress.clone();
         let progress_stage = self.progress_stage.clone();
 
-        self.job("Running native horizon-port-pack compiler...", move || {
+        self.job("Running native Galaxy module compiler...", move || {
             let report = |stage: &str, p: f32| {
                 if !stage.is_empty() {
                     *progress_stage.lock().unwrap_or_else(|e| e.into_inner()) = stage.to_owned();
@@ -2592,7 +2592,7 @@ impl Catalog {
                     )?;
                     if let Some(ref pp) = info.port_pack {
                         logs.push(format!(
-                            "horizon-port-pack Verdict: {} — {}",
+                            "Galaxy compiler verdict: {} — {}",
                             pp.verdict.label(),
                             pp.summary
                         ));
@@ -2649,7 +2649,7 @@ impl Catalog {
             logs.extend(mod_logs);
             Ok(Reply::PortDone(
                 format!(
-                    "Modrinth auto-detected & ported '{}' via horizon-port-pack!",
+                    "Modrinth auto-detected & ported '{}' via the Galaxy compiler!",
                     project.title
                 ),
                 port_res,
@@ -2719,13 +2719,13 @@ impl Catalog {
                 format!("Inspected '{}' ({}) — Verdict: {}", res.name, res.mod_id, res.verdict.label()),
                 format!("Summary: {}", res.summary),
                 if res.ports.is_empty() {
-                    "Horizon Mod (.hmod) active in profile.".into()
+                    "Galaxy Mod (.hmod) active in profile.".into()
                 } else {
                     format!("Carried over: {}", res.ports.join(", "))
                 },
             ];
             self.last_port_result = Some(res);
-            self.status = format!("Loaded horizon-port-pack report for '{}'.", item.title);
+            self.status = format!("Loaded Galaxy compiler report for '{}'.", item.title);
             return;
         }
 
@@ -2761,7 +2761,7 @@ impl Catalog {
             );
             self.compiler_logs = vec![
                 format!(
-                    "Compiled & verified '{}' ({}) for Horizon Native Hook API 415.",
+                    "Compiled & verified '{}' ({}) for Galaxy Native Hook API 415.",
                     res.name, res.mod_id
                 ),
                 format!("Active hooks & features: {}", res.mapped_hooks.join(", ")),
@@ -2997,7 +2997,7 @@ pub fn install_modrinth_jar_with_port_pack(
     // Auto-detect Modrinth .mrpack modpack vs Java .jar mod!
     if lower_fname.ends_with(".mrpack") || project.kind == Kind::Modpack {
         progress(
-            &format!("horizon-port-pack: Porting Modrinth modpack {}...", project.title),
+            &format!("Galaxy compiler: Porting Modrinth modpack {}...", project.title),
             0.65,
         );
         let (pack, rows, count) =
@@ -3051,7 +3051,7 @@ pub fn install_modrinth_jar_with_port_pack(
 
     progress(
         &format!(
-            "horizon-port-pack: Porting {} (.jar -> .hmod)...",
+            "Galaxy compiler: Porting {} (.jar -> .hmod)...",
             project.title
         ),
         0.72,
@@ -3059,7 +3059,7 @@ pub fn install_modrinth_jar_with_port_pack(
     let mut final_id = horizon_client::jar_transpiler::sanitize_mod_id(&slug);
     let mut relative_final = format!("horizon-mods/{final_id}.hmod");
     let mut port_result: Option<horizon_port_pack::android_port::AndroidPortResult> = None;
-    let mut verdict_str = "Ported by horizon-port-pack (.hmod)".to_owned();
+    let mut verdict_str = "Ported by Galaxy compiler (.hmod)".to_owned();
     let mut skipped_vec = Vec::new();
     let mut namespaces_vec = vec![final_id.clone()];
 
@@ -3073,7 +3073,7 @@ pub fn install_modrinth_jar_with_port_pack(
         final_id = transpiled.id.clone();
         relative_final = format!("horizon-mods/{final_id}.hmod");
         if let Some(pp) = transpiled.port_pack {
-            verdict_str = format!("horizon-port-pack: {} ({})", pp.verdict.label(), pp.summary);
+            verdict_str = format!("Galaxy compiler: {} ({})", pp.verdict.label(), pp.summary);
             skipped_vec = pp.skipped.clone();
             if !pp.namespaces.is_empty() {
                 namespaces_vec = pp.namespaces.clone();
@@ -3142,7 +3142,7 @@ pub fn install_modrinth_jar_with_port_pack(
     });
     installed.save(home)?;
     progress(
-        &format!("horizon-port-pack: Ported & enabled {}", project.title),
+        &format!("Galaxy compiler: Ported & enabled {}", project.title),
         1.0,
     );
     Ok((1, port_result, logs))

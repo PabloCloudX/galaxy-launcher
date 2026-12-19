@@ -10,10 +10,17 @@ PRIVATE_ROOTS = {".local", "decompiled", "minecraft", "assets", "run", "logs"}
 PRIVATE_EXTENSIONS = {".jar", ".class", ".jfr", ".hprof", ".java", ".apk", ".aab", ".keystore", ".jks"}
 ORIGINAL_JDK_TOOLS = {"tools/JfrSummary.java", "tests/java/JfrFixture.java"}
 # Owner-approved, original NativeActivity result callback; not recovered game code.
-ANDROID_RESULT_BRIDGE = "packaging/android/java/dev/horizon/android/HorizonActivity.java"
-ANDROID_DOCUMENTS_BRIDGE = "packaging/android/java/dev/horizon/android/HorizonDocumentsProvider.java"
-ANDROID_NATIVE_MODS_BRIDGE = "packaging/android/java/dev/horizon/android/NativeMods.java"
-ANDROID_UPDATE_PROVIDER_BRIDGE = "packaging/android/java/dev/horizon/android/UpdateApkProvider.java"
+ANDROID_RESULT_BRIDGE = "packaging/android/java/com/galaxy/launcher/GalaxyActivity.java"
+ANDROID_DOCUMENTS_BRIDGE = "packaging/android/java/com/galaxy/launcher/GalaxyDocumentsProvider.java"
+ANDROID_NATIVE_MODS_BRIDGE = "packaging/android/java/com/galaxy/launcher/NativeMods.java"
+ANDROID_UPDATE_PROVIDER_BRIDGE = "packaging/android/java/com/galaxy/launcher/UpdateApkProvider.java"
+# Pre-rebrand paths still present in Git history and old exports.
+ANDROID_LEGACY_BRIDGES = {
+    "packaging/android/java/dev/horizon/android/HorizonActivity.java",
+    "packaging/android/java/dev/horizon/android/HorizonDocumentsProvider.java",
+    "packaging/android/java/dev/horizon/android/NativeMods.java",
+    "packaging/android/java/dev/horizon/android/UpdateApkProvider.java",
+}
 
 
 def prohibited(path):
@@ -26,7 +33,13 @@ def prohibited(path):
     if any(part in {".local", ".gradle", "node_modules", "__pycache__"} for part in parsed.parts):
         return True
     # Original JDK-only tools are an exact allowlist; recovered game Java stays private.
-    if path in ORIGINAL_JDK_TOOLS or path in {ANDROID_RESULT_BRIDGE, ANDROID_DOCUMENTS_BRIDGE, ANDROID_NATIVE_MODS_BRIDGE, ANDROID_UPDATE_PROVIDER_BRIDGE}:
+    if path in ORIGINAL_JDK_TOOLS or path in {
+        ANDROID_RESULT_BRIDGE,
+        ANDROID_DOCUMENTS_BRIDGE,
+        ANDROID_NATIVE_MODS_BRIDGE,
+        ANDROID_UPDATE_PROVIDER_BRIDGE,
+        *ANDROID_LEGACY_BRIDGES,
+    }:
         return False
     # Original Horizon mod sources may also be tracked.
     if parsed.suffix == ".java" and path.startswith(("mods/horizon/src/", "mods/horizon-lab/src/")):

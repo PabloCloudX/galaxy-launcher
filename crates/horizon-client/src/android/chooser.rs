@@ -307,7 +307,7 @@ impl Launcher {
                     match style {
                         horizon_client::touch::ControlStyle::Mcpe => "MCPE Control Presets",
                         horizon_client::touch::ControlStyle::GoyControl => {
-                            "GoyControl Control Presets"
+                            "Galaxy Touch Presets"
                         }
                     },
                     match style {
@@ -315,7 +315,7 @@ impl Launcher {
                             "Independent MCPE presets stored in controls/mcpe/. Default is protected."
                         }
                         horizon_client::touch::ControlStyle::GoyControl => {
-                            "Independent GoyControl presets stored in controls/goycontrol/. Default is protected."
+                            "Independent Galaxy Touch presets stored in controls/goycontrol/. Default is protected."
                         }
                     },
                     choices,

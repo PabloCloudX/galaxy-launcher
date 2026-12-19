@@ -2,6 +2,46 @@
 //! of surface height, so a button stays square on wide phones and tablets.
 use serde::{Deserialize, Serialize};
 
+/// Direction in which a drawer's child buttons expand from its main button.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum DrawerOrientation {
+    #[default]
+    Left,
+    Right,
+    Up,
+    Down,
+    Free,
+}
+
+/// Role of a custom button inside a drawer group.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum DrawerRole {
+    #[default]
+    None,
+    Main,
+    Child,
+}
+
+/// Optional drawer metadata attached to a custom button.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct DrawerLink {
+    /// Shared group id for the drawer main button and its children.
+    #[serde(default)]
+    pub group: String,
+    #[serde(default)]
+    pub role: DrawerRole,
+    #[serde(default)]
+    pub orientation: DrawerOrientation,
+    /// 0-based index among sibling children (0 for main).
+    #[serde(default)]
+    pub index: usize,
+    /// Normalized center offset from the main button for aligned children (unused for Free).
+    #[serde(default)]
+    pub offset: [f32; 2],
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Mode {
@@ -99,19 +139,19 @@ impl ControlStyle {
     pub fn label(self) -> &'static str {
         match self {
             Self::Mcpe => "MCPE (Default)",
-            Self::GoyControl => "GoyControl",
+            Self::GoyControl => "Galaxy Touch",
         }
     }
     pub fn subtitle(self) -> &'static str {
         match self {
             Self::Mcpe => "Vanilla touch controls",
-            Self::GoyControl => "Custom layout with more options",
+            Self::GoyControl => "Custom on-screen layout",
         }
     }
     pub fn section_title(self) -> &'static str {
         match self {
             Self::Mcpe => "MCPE Controls",
-            Self::GoyControl => "GoyControl Controls",
+            Self::GoyControl => "Galaxy Touch Controls",
         }
     }
     pub fn storage_subdir(self) -> &'static str {
@@ -529,7 +569,7 @@ fn default_mcpe_preset_desc() -> String {
     "Vanilla touch controls".into()
 }
 fn default_goy_preset_desc() -> String {
-    "Custom layout with more options".into()
+    "Custom on-screen layout".into()
 }
 fn default_floating_pos() -> [f32; 2] {
     [0.02, 0.03]
@@ -888,6 +928,43 @@ impl Settings {
             }
             for p in &mut button.layouts {
                 p.sanitize();
+            }
+        }
+        // Validate drawer links after buttons have been filtered and truncated.
+        for button in &mut self.custom_buttons {
+            let clear_link = match &mut button.drawer {
+                Some(link) => {
+                    if link.group.is_empty() || link.group.len() > 64 {
+                        true
+                    } else {
+                        for offset in &mut link.offset {
+                            if !offset.is_finite() {
+                                *offset = 0.0;
+                            }
+                        }
+                        false
+                    }
+                }
+                None => false,
+            };
+            if clear_link {
+                button.drawer = None;
+            }
+        }
+        let drawer_mains: std::collections::HashSet<String> = self
+            .custom_buttons
+            .iter()
+            .filter_map(|button| {
+                let link = button.drawer.as_ref()?;
+                (link.role == DrawerRole::Main).then(|| link.group.clone())
+            })
+            .collect();
+        for button in &mut self.custom_buttons {
+            let orphan_child = button.drawer.as_ref().is_some_and(|link| {
+                link.role == DrawerRole::Child && !drawer_mains.contains(&link.group)
+            });
+            if orphan_child {
+                button.drawer = None;
             }
         }
         if self.active_profile.trim().is_empty() {
@@ -1522,6 +1599,19 @@ impl Settings {
         }
     }
 
+    /// Exports this layout as a PojavControl-compatible JSON document.
+    pub fn export_pojav_layout(&self) -> std::result::Result<serde_json::Value, String> {
+        super::pojav::export_layout(self, &super::pojav::ImportOptions::default())
+    }
+
+    /// Exports this layout as PojavControl v8 using explicit viewport/density options.
+    pub fn export_pojav_layout_with_options(
+        &self,
+        options: &super::pojav::ImportOptions,
+    ) -> std::result::Result<serde_json::Value, String> {
+        super::pojav::export_layout(self, options)
+    }
+
     /// Detects the control system (`MCPE` vs `GoyControl`) of an imported control JSON buffer,
     /// saves it in the proper directory (`controls/mcpe/` or `controls/goycontrol/`), and activates it.
     pub fn detect_and_import_preset(
@@ -1529,13 +1619,24 @@ impl Settings {
         bytes: &[u8],
         file_name: &str,
     ) -> std::result::Result<PresetMeta, String> {
+        Self::detect_and_import_preset_with_options(
+            game_home,
+            bytes,
+            file_name,
+            &super::pojav::ImportOptions::default(),
+        )
+    }
+
+    /// Imports MCPE/Galaxy Touch/PojavControl JSON using explicit Pojav viewport/density
+    /// options (used on Android with the device's physical display metrics).
+    pub fn detect_and_import_preset_with_options(
+        game_home: &std::path::Path,
+        bytes: &[u8],
+        file_name: &str,
+        options: &super::pojav::ImportOptions,
+    ) -> std::result::Result<PresetMeta, String> {
         let value: serde_json::Value = serde_json::from_slice(bytes)
             .map_err(|e| format!("Invalid control JSON file: {e}"))?;
-        let mut parsed: Self = serde_json::from_value(value.clone())
-            .map_err(|e| format!("Unrecognized control preset format: {e}"))?;
-        let style = Self::detect_control_style(&value, &parsed);
-        Self::ensure_system_storage(game_home, style);
-
         let stem = file_name
             .trim()
             .strip_suffix(".json")
@@ -1547,24 +1648,57 @@ impl Settings {
                     .strip_suffix(".json")
                     .unwrap_or(file_name.trim()),
             );
-        let raw_name = if !parsed.preset_name.trim().is_empty()
-            && !parsed.preset_name.trim().eq_ignore_ascii_case("default")
-        {
-            parsed.preset_name.trim().to_owned()
-        } else if !stem.trim().is_empty() && !stem.trim().eq_ignore_ascii_case("default") {
-            stem.trim().replace('-', " ")
-        } else {
-            format!("Imported {}", style.label())
-        };
+        let is_pojav = super::pojav::is_pojav_layout(&value);
+        let (mut parsed, style, raw_name, display_desc): (Self, ControlStyle, String, String) =
+            if is_pojav {
+                let imported = super::pojav::import_layout(bytes, file_name, options)
+                    .map_err(|e| format!("Unrecognized PojavControl layout: {e}"))?;
+                let mut settings = imported.settings;
+                let style = ControlStyle::GoyControl;
+                settings.control_style = style;
+                let raw_name = if !settings.preset_name.trim().is_empty()
+                    && !settings.preset_name.trim().eq_ignore_ascii_case("default")
+                {
+                    settings.preset_name.trim().to_owned()
+                } else if !stem.trim().is_empty() && !stem.trim().eq_ignore_ascii_case("default") {
+                    stem.trim().replace('-', " ")
+                } else {
+                    "PojavControl Layout".to_owned()
+                };
+                let mut description = "Imported PojavControl layout".to_owned();
+                if !imported.report.skipped.is_empty() {
+                    description.push_str(&format!(
+                        " ({} elements skipped)",
+                        imported.report.skipped.len()
+                    ));
+                }
+                (settings, style, raw_name, description)
+            } else {
+                let parsed: Self = serde_json::from_value(value.clone())
+                    .map_err(|e| format!("Unrecognized control preset format: {e}"))?;
+                let style = Self::detect_control_style(&value, &parsed);
+                let raw_name = if !parsed.preset_name.trim().is_empty()
+                    && !parsed.preset_name.trim().eq_ignore_ascii_case("default")
+                {
+                    parsed.preset_name.trim().to_owned()
+                } else if !stem.trim().is_empty() && !stem.trim().eq_ignore_ascii_case("default") {
+                    stem.trim().replace('-', " ")
+                } else {
+                    format!("Imported {}", style.label())
+                };
+                let display_desc = if parsed.preset_description.trim().is_empty()
+                    || parsed.preset_description == default_mcpe_preset_desc()
+                    || parsed.preset_description == default_goy_preset_desc()
+                {
+                    format!("Imported {} control preset", style.label())
+                } else {
+                    parsed.preset_description.trim().chars().take(120).collect()
+                };
+                (parsed, style, raw_name, display_desc)
+            };
+        Self::ensure_system_storage(game_home, style);
         let display_name: String = raw_name.chars().take(48).collect();
-        let display_desc: String = if parsed.preset_description.trim().is_empty()
-            || parsed.preset_description == default_mcpe_preset_desc()
-            || parsed.preset_description == default_goy_preset_desc()
-        {
-            format!("Imported {} control preset", style.label())
-        } else {
-            parsed.preset_description.trim().chars().take(120).collect()
-        };
+        let display_desc: String = display_desc.trim().chars().take(120).collect();
 
         let target_id = if let Some(existing) = Self::find_preset_by_name(game_home, style, &display_name) {
             existing.id
@@ -1590,7 +1724,11 @@ impl Settings {
         } else {
             prev.active_goy_preset
         };
-        parsed.sanitize();
+        // PojavControl imports can carry action tokens added at runtime; avoid sanitizing
+        // them away and keep the imported placement/distribution intact.
+        if !is_pojav {
+            parsed.sanitize();
+        }
 
         let dest = Self::system_dir(game_home, style).join(format!("{target_id}.json"));
         parsed.save_to(&dest).map_err(|e| e.to_string())?;
@@ -1694,6 +1832,7 @@ impl Settings {
                 custom_label: label.into(),
                 always_visible: in_menu,
                 layouts: [p; 3],
+                drawer: None,
             }
         };
         vec![
@@ -2372,7 +2511,7 @@ mod tests {
         // Save a new GoyControl preset via Option B (Create new preset as...)
         settings.custom_buttons[0].layouts[0].center = [0.20, 0.25];
         let goy_new = settings
-            .save_new_preset(&tmp, "Claw Pro", "4-finger GoyControl claw")
+            .save_new_preset(&tmp, "Claw Pro", "4-finger Galaxy Touch claw")
             .unwrap();
         assert_eq!(goy_new.id, "claw-pro");
         assert!(tmp.join("controls/goycontrol/claw-pro.json").is_file());
@@ -2480,5 +2619,113 @@ mod tests {
         mcpe.custom_buttons = vec![btn];
         mcpe.sanitize();
         assert!(mcpe.custom_buttons[0].fourth_key.is_empty());
+    }
+
+    #[test]
+    fn drawer_links_roundtrip_and_sanitize_against_buttons() {
+        let link = DrawerLink {
+            group: "drawer-0".into(),
+            role: DrawerRole::Child,
+            orientation: DrawerOrientation::Down,
+            index: 2,
+            offset: [0.25, -0.125],
+        };
+        let encoded = serde_json::to_value(&link).unwrap();
+        assert_eq!(encoded["group"], "drawer-0");
+        assert_eq!(encoded["role"], "child");
+        assert_eq!(encoded["orientation"], "down");
+        assert_eq!(encoded["index"], 2);
+        let decoded: DrawerLink = serde_json::from_value(encoded).unwrap();
+        assert_eq!(decoded, link);
+
+        let empty: DrawerLink = serde_json::from_str("{}").unwrap();
+        assert_eq!(empty, DrawerLink::default());
+        assert_eq!(empty.role, DrawerRole::None);
+        assert_eq!(empty.orientation, DrawerOrientation::Left);
+        assert_eq!(empty.group, "");
+        assert_eq!(empty.index, 0);
+        assert_eq!(empty.offset, [0.0, 0.0]);
+
+        let make_button = |key: &str, label: &str, drawer: Option<DrawerLink>| {
+            let mut button = super::super::CustomButton::new(key.into(), 0);
+            button.custom_label = label.into();
+            button.drawer = drawer;
+            button
+        };
+        let mut settings = Settings::default();
+        settings.custom_buttons = vec![
+            make_button(
+                "key.keyboard.a",
+                "Main",
+                Some(DrawerLink {
+                    group: "g".into(),
+                    role: DrawerRole::Main,
+                    orientation: DrawerOrientation::Right,
+                    index: 0,
+                    offset: [f32::NAN, f32::INFINITY],
+                }),
+            ),
+            make_button(
+                "key.keyboard.b",
+                "Child",
+                Some(DrawerLink {
+                    group: "g".into(),
+                    role: DrawerRole::Child,
+                    orientation: DrawerOrientation::Right,
+                    index: 0,
+                    offset: [f32::NAN, 0.25],
+                }),
+            ),
+            make_button(
+                "key.keyboard.c",
+                "Orphan",
+                Some(DrawerLink {
+                    group: "missing".into(),
+                    role: DrawerRole::Child,
+                    orientation: DrawerOrientation::Up,
+                    index: 0,
+                    offset: [0.0, 0.0],
+                }),
+            ),
+            make_button(
+                "key.keyboard.d",
+                "LongGroup",
+                Some(DrawerLink {
+                    group: "x".repeat(65),
+                    role: DrawerRole::Main,
+                    orientation: DrawerOrientation::Left,
+                    index: 0,
+                    offset: [0.0, 0.0],
+                }),
+            ),
+            make_button(
+                "key.keyboard.e",
+                "EmptyGroup",
+                Some(DrawerLink {
+                    group: String::new(),
+                    role: DrawerRole::Child,
+                    orientation: DrawerOrientation::Free,
+                    index: 0,
+                    offset: [0.0, 0.0],
+                }),
+            ),
+        ];
+        settings.sanitize();
+        let buttons = &settings.custom_buttons;
+        assert_eq!(buttons.len(), 5);
+        let main = buttons[0].drawer.as_ref().expect("main link kept");
+        assert_eq!(main.role, DrawerRole::Main);
+        assert_eq!(main.offset, [0.0, 0.0]);
+        let child = buttons[1].drawer.as_ref().expect("child link kept");
+        assert_eq!(child.role, DrawerRole::Child);
+        assert_eq!(child.offset, [0.0, 0.25]);
+        assert!(buttons[2].drawer.is_none(), "orphan child link cleared");
+        assert!(buttons[3].drawer.is_none(), "oversized group cleared");
+        assert!(buttons[4].drawer.is_none(), "empty group cleared");
+
+        let restored: Settings =
+            serde_json::from_slice(&serde_json::to_vec(&settings).unwrap()).unwrap();
+        assert_eq!(restored.custom_buttons[0].drawer, settings.custom_buttons[0].drawer);
+        assert_eq!(restored.custom_buttons[1].drawer, settings.custom_buttons[1].drawer);
     }
 }

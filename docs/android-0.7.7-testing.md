@@ -30,13 +30,13 @@ Device observations recorded before that integration must be repeated on the res
 
 ## Files and profiles
 
-Normal installed package: `dev.horizon.android`.
-The physical internal directory is normally `/data/user/0/dev.horizon.android/files`.
+Normal installed package: `com.galaxy.launcher`.
+The physical internal directory is normally `/data/user/0/com.galaxy.launcher/files`.
 Profile 0 uses this directory; additional profiles use `profiles/profile-<id>` beneath it.
 The game keeps `saves`, `horizon-mods`, `resourcepacks`, `shaderpacks` and settings in that profile.
 Prepared engine resources and cache are application-managed; do not move them by hand.
 
-Use **Settings > Game files** or **Android Files > Horizon Android** for supported document access.
+Use **Settings > Game files** or **Android Files > Galaxy Launcher** for supported document access.
 The provider shows the selected profile's Mods, Resource Packs, Shader Packs and Worlds,
 plus Reports. It deliberately does not expose every private file in the physical directory.
 Screenshots remain under Pictures. Switching profiles must not mix world or mod choices.
@@ -92,7 +92,7 @@ render/simulation distance, enabled mods/shaders and whether diagnostics are on.
 
 ### Files, packs and mods
 
-- Game files opens Horizon Android root, World files opens the selected profile's saves.
+- Game files opens Galaxy Launcher root, World files opens the selected profile's saves.
 - Copy a complete disposable world out, import under a different name, open in a compatible client; verify inventory, location, entities and block edits.
 - Existing folder name does not silently overwrite a world; cancel copying; finish transfers before Play.
 - Accounts/credentials are not visible in provider; traversal/symlink access is rejected.

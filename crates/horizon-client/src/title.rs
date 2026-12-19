@@ -884,7 +884,7 @@ impl Title {
             return;
         };
         if !crate::datapack::copy_pack(&path, &dir) {
-            log::warn!("Horizon: {} is not a data pack", path.display());
+            log::warn!("Galaxy Launcher: {} is not a data pack", path.display());
         }
     }
     /// The world's data pack selection, for the game to reoffer.
@@ -2330,11 +2330,11 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
                 }
                 #[cfg(target_os = "android")]
                 let version = format!(
-                    "Horizon {} (Rust) · Android v1.0.1",
+                    "Galaxy Launcher {} (Rust) · Android v1.0.2",
                     horizon_core::VANILLA_VERSION
                 );
                 #[cfg(not(target_os = "android"))]
-                let version = format!("Horizon {} (Rust)", horizon_core::VANILLA_VERSION);
+                let version = format!("Galaxy Launcher {} (Rust)", horizon_core::VANILLA_VERSION);
                 batch.text(atlas, &version, 2.0, h - 10.0, u32::MAX, true);
                 // A nightly names its build in the top-left corner, the one spot no button reaches at any GUI
                 // scale, so screenshots and reports say which build they come from.
@@ -3518,7 +3518,7 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
                     match crate::datapack::temp_folder() {
                         Ok(dir) => options.pack_dir = Some(dir),
                         Err(e) => {
-                            log::warn!("Horizon: no folder for data packs: {e}");
+                            log::warn!("Galaxy Launcher: no folder for data packs: {e}");
                             return Action::None;
                         }
                     }
@@ -4186,7 +4186,7 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
                     let _ = STATUS.set(crate::auth::fetch_account_status(&session));
                 });
             if spawned.is_err() {
-                log::warn!("Horizon: could not start the account status fetch");
+                log::warn!("Galaxy Launcher: could not start the account status fetch");
             }
         }
         let Some(status) = STATUS.get() else {

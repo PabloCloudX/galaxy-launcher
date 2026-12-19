@@ -12,11 +12,11 @@ For `.hnmod` mods to actually run on Android, **two halves** are required:
    - Scans `horizon-native-mods/*.hnmod`. Any `.hnmod` not compiled into the currently running `libhorizon_android.so` gets a **"Compile"** button in Options > Mods (`crates/horizon-client-render/src/mod_list.rs`).
    - Clicking **Compile** packs the `.hnmod` files (4-byte big-endian length + zip bytes) and `POST`s them to `${HORIZON_BUILD_SERVER}/v1/build?version=${version}`.
    - Polls `/v1/job/<job_id>`, downloads the compiled `libhorizon_android.so` from `/v1/job/<job_id>/lib` (with HTTP `Range` resume and SHA-256 verification), saves it to `files/native/compiled-<job_id>/libhorizon_android.so`, and writes `compiled-<job_id>` to `files/native/current`.
-2. **Dynamic `libhorizon_android.so` Hot-Swap at Startup (`NativeMods.java` + `HorizonActivity.java` + `android.rs`)**:
-   - In `HorizonActivity.onCreate()`, BEFORE `super.onCreate()`, `loadGame()` calls `NativeMods.chosen(this, versionName())`.
+2. **Dynamic `libhorizon_android.so` Hot-Swap at Startup (`NativeMods.java` + `GalaxyActivity.java` + `android.rs`)**:
+   - In `GalaxyActivity.onCreate()`, BEFORE `super.onCreate()`, `loadGame()` calls `NativeMods.chosen(this, versionName())`.
    - When `files/native/current` exists and matches the app version, it sets `Os.setenv("HORIZON_GAME_LIBRARY", build.getPath(), true)` and calls `System.load(build.getPath())` instead of `System.loadLibrary("horizon_android")`.
    - When Android's `NativeActivity` invokes `horizon_on_create` (`crates/horizon-client/src/android_lib.rs` -> `android.rs`), `android::on_create` reads `HORIZON_GAME_LIBRARY`, calls `dlopen(path, RTLD_NOW)` and `dlsym(build, "ANativeActivity_onCreate")`, and hands execution over to the custom-compiled `libhorizon_android.so`!
-   - **2-Strike Crash Guard (`NativeMods.java`)**: `NativeMods.chosen()` increments `files/native/starts`, and `HorizonActivity.firstFrame()` deletes `files/native/starts` once the first frame renders. If a bad mod crashes twice before the first frame (`TRIES = 2`), `NativeMods.java` automatically clears `files/native/current` and boots the stock APK library with an explanation notice!
+   - **2-Strike Crash Guard (`NativeMods.java`)**: `NativeMods.chosen()` increments `files/native/starts`, and `GalaxyActivity.firstFrame()` deletes `files/native/starts` once the first frame renders. If a bad mod crashes twice before the first frame (`TRIES = 2`), `NativeMods.java` automatically clears `files/native/current` and boots the stock APK library with an explanation notice!
 
 ### Half B — The Real `.hnmod` Compiler (`native_build.sh` + `native_mod_adapt.py` + `launcher/src/native_mods/`)
 When `.hnmod` bundles are compiled into `libhorizon_android.so` (or desktop `horizon-client`):

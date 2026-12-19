@@ -10,7 +10,7 @@ use std::{
 };
 
 pub const CURRENT_VERSION: &str = "1.0.2";
-pub const REPO: &str = "GoyDevv/Horizon-Android";
+pub const REPO: &str = "galaxy-launcher/galaxy-launcher";
 const MAX_HTTP_ATTEMPTS: u32 = 3;
 const APK_ZIP_MAGIC: [u8; 4] = [0x50, 0x4B, 0x03, 0x04];
 
@@ -188,7 +188,7 @@ fn sanitize_asset_filename(raw: &str) -> String {
         .and_then(|s| s.to_str())
         .map(str::trim)
         .filter(|s| !s.is_empty() && *s != "." && *s != "..");
-    candidate.unwrap_or("horizon-update.apk").to_owned()
+    candidate.unwrap_or("galaxy-update.apk").to_owned()
 }
 
 fn now_unix_secs() -> u64 {
@@ -257,7 +257,7 @@ pub fn check_for_update() -> Result<Option<ReleaseInfo>, String> {
     }
 
     let mut download_url = None;
-    let mut asset_name = format!("horizon-{tag}.apk");
+    let mut asset_name = format!("galaxy-{tag}.apk");
     let mut size_bytes = 0u64;
     let mut asset_digest: Option<String> = None;
 
@@ -304,7 +304,7 @@ pub fn check_in_background() {
                     set_status(UpdateStatus::Available(info));
                 }
                 Ok(None) => {
-                    log::info!("Horizon is up to date (version {CURRENT_VERSION})");
+                    log::info!("Galaxy Launcher is up to date (version {CURRENT_VERSION})");
                     set_status(UpdateStatus::Idle);
                 }
                 Err(err) => {
@@ -574,6 +574,6 @@ mod tests {
 
         assert_eq!(sanitize_asset_filename("../../evil.apk"), "evil.apk");
         assert_eq!(sanitize_asset_filename("horizon-v1.0.3.apk"), "horizon-v1.0.3.apk");
-        assert_eq!(sanitize_asset_filename(""), "horizon-update.apk");
+        assert_eq!(sanitize_asset_filename(""), "galaxy-update.apk");
     }
 }

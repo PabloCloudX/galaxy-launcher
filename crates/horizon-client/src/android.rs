@@ -22,7 +22,7 @@ unsafe extern "C" {
 
 static FIRST_FRAME_NOTIFIED: AtomicBool = AtomicBool::new(false);
 
-/// `AndroidManifest.xml`'s `android.app.func_name`. When `HorizonActivity.loadGame`
+/// `AndroidManifest.xml`'s `android.app.func_name`. When `GalaxyActivity.loadGame`
 /// chose a native-mod build before `super.onCreate`, `HORIZON_GAME_LIBRARY` names it and
 /// we hand `ANativeActivity_onCreate` to its entry so `NativeActivity` and JNI share one
 /// library; otherwise `android-activity`'s `ANativeActivity_onCreate` in this library runs.
@@ -75,7 +75,7 @@ pub fn app_version() -> Option<(String, bool)> {
     .filter(|(name, _)| !name.is_empty())
 }
 
-/// Relaunches `HorizonActivity` in a fresh process so a newly chosen or compiled
+/// Relaunches `GalaxyActivity` in a fresh process so a newly chosen or compiled
 /// `libhorizon_android.so` takes effect on `onCreate`.
 pub fn restart_app() {
     let _ = crate::platform::with_context(|env, activity| {

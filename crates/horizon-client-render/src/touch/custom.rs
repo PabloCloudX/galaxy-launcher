@@ -2,6 +2,10 @@
 use super::*;
 use layout::Placement;
 use serde::{Deserialize, Serialize};
+/// PojavControl `SPECIALBTN_KEYBOARD`: opens the platform on-screen keyboard.
+pub const POJAV_KEYBOARD_TOKEN: &str = "action:pojav.keyboard";
+/// PojavControl `SPECIALBTN_TOGGLECTRL`: hides/shows the touch controls.
+pub const POJAV_TOGGLE_CONTROLS_TOKEN: &str = "action:pojav.toggle_controls";
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct CustomButton {
     pub key: String,
@@ -16,6 +20,9 @@ pub struct CustomButton {
     #[serde(default)]
     pub always_visible: bool,
     pub layouts: [Placement; 3],
+    /// Native PojavControl drawer membership (main toggle button or aligned child).
+    #[serde(default)]
+    pub drawer: Option<layout::DrawerLink>,
 }
 impl CustomButton {
     pub fn new(key: String, index: usize) -> Self {
@@ -31,7 +38,19 @@ impl CustomButton {
                 0.35 + (index / 3 % 3) as f32 * 0.12,
                 0.105,
             ); 3],
+            drawer: None,
         }
+    }
+    pub fn drawer_role(&self) -> layout::DrawerRole {
+        self.drawer
+            .as_ref()
+            .map_or(layout::DrawerRole::None, |link| link.role)
+    }
+    pub fn is_drawer_main(&self) -> bool {
+        self.drawer_role() == layout::DrawerRole::Main
+    }
+    pub fn is_drawer_child(&self) -> bool {
+        self.drawer_role() == layout::DrawerRole::Child
     }
     pub fn valid_token(token: &str) -> bool {
         token == "key.keyboard.unknown"
@@ -40,6 +59,10 @@ impl CustomButton {
             || matches!(
                 token,
                 "mouse.scroll.up" | "mouse.scroll.down" | "mouse.virtual.toggle" | "mouse.look"
+            )
+            || matches!(
+                token,
+                "action:pojav.keyboard" | "action:pojav.toggle_controls"
             )
             || token
                 .strip_prefix("action:")
@@ -249,6 +272,8 @@ pub fn friendly_token_name_cow(token: &str) -> std::borrow::Cow<'static, str> {
                         "key.swapOffhand" => Cow::Borrowed("Swap Hands (F)"),
                         "key.advancements" => Cow::Borrowed("Advancements (L)"),
                         "key.debug.overlay" => Cow::Borrowed("Debug Info (F3)"),
+                        "pojav.keyboard" => Cow::Borrowed("Keyboard"),
+                        "pojav.toggle_controls" => Cow::Borrowed("Toggle Controls"),
                         other => Cow::Owned(other.trim_start_matches("key.").to_owned()),
                     }
                 } else {
@@ -285,6 +310,11 @@ pub fn choices(raw_keys: bool) -> Vec<(String, String)> {
                 let lbl = friendly_token_name(&tok);
                 (tok, lbl)
             })
+            .chain(
+                [POJAV_KEYBOARD_TOKEN, POJAV_TOGGLE_CONTROLS_TOKEN]
+                    .into_iter()
+                    .map(|tok| (tok.to_owned(), friendly_token_name(tok))),
+            )
             .collect()
     }
 }
@@ -382,11 +412,83 @@ impl TouchControls {
         let Some(btn) = self.settings.custom_buttons.get(index) else {
             return Placement::new(0.5, 0.5, 0.105);
         };
-        let mut p = btn.layouts[self.settings.mode.index()];
+        let mode_idx = self.settings.mode.index();
+        let mut p = btn.layouts[mode_idx];
+        if let Some(link) = &btn.drawer
+            && link.role == layout::DrawerRole::Child
+            && link.orientation != layout::DrawerOrientation::Free
+            && let Some(parent) = self.settings.custom_buttons.iter().find_map(|b| {
+                (b.is_drawer_main()
+                    && b.drawer
+                        .as_ref()
+                        .is_some_and(|main| main.group == link.group))
+                .then(|| b.layouts[mode_idx])
+            })
+        {
+            p.center = [
+                parent.center[0] + link.offset[0],
+                parent.center[1] + link.offset[1],
+            ];
+            p.size = parent.size;
+            p.width_ratio = parent.width_ratio;
+            p.height_ratio = parent.height_ratio;
+        }
         if self.settings.left_handed {
             p.center[0] = 1.0 - p.center[0];
         }
         self.fit_placement(p)
+    }
+    /// True when `index` is a drawer child whose parent drawer is currently closed.
+    fn drawer_child_closed(&self, index: usize) -> bool {
+        self.settings.custom_buttons.get(index).is_some_and(|b| {
+            b.drawer.as_ref().is_some_and(|link| {
+                link.role == layout::DrawerRole::Child
+                    && !self.open_drawers.contains(&link.group)
+            })
+        })
+    }
+    pub fn drawer_is_open(&self, group: &str) -> bool {
+        self.open_drawers.contains(group)
+    }
+    pub fn drawer_open_for_button(&self, index: usize) -> bool {
+        self.settings.custom_buttons.get(index).is_some_and(|b| {
+            b.drawer.as_ref().is_some_and(|link| {
+                link.role == layout::DrawerRole::Main
+                    && self.open_drawers.contains(&link.group)
+            })
+        })
+    }
+    pub fn close_drawers(&mut self) {
+        self.open_drawers.clear();
+    }
+    /// Removes a custom button and detaches any drawer children orphaned by deleting its main button.
+    pub fn remove_custom_button(&mut self, index: usize) {
+        if index >= self.settings.custom_buttons.len() {
+            return;
+        }
+        let removed = self.settings.custom_buttons.remove(index);
+        if let Some(group) = removed
+            .drawer
+            .as_ref()
+            .filter(|link| link.role == layout::DrawerRole::Main)
+            .map(|link| link.group.clone())
+        {
+            for b in &mut self.settings.custom_buttons {
+                if b.drawer.as_ref().is_some_and(|link| {
+                    link.role == layout::DrawerRole::Child && link.group == group
+                }) {
+                    b.drawer = None;
+                }
+            }
+            self.open_drawers.remove(&group);
+        }
+    }
+    /// Pojav keeps the toggle-controls and virtual-mouse buttons reachable while controls are hidden.
+    pub(super) fn custom_survives_hidden_controls(&self, index: usize) -> bool {
+        self.settings.custom_buttons.get(index).is_some_and(|b| {
+            b.active_token_slices()
+                .any(|t| t == POJAV_TOGGLE_CONTROLS_TOKEN || t == "mouse.virtual.toggle")
+        })
     }
     pub fn custom_visible_for_state(&self, index: usize, in_menu: bool) -> bool {
         if index >= self.settings.custom_buttons.len() {
@@ -402,11 +504,17 @@ impl TouchControls {
         if self.editor.is_some() {
             return true;
         }
-        if in_menu {
-            p.visible_in_menu
-        } else {
-            p.visible_in_game
+        if self.controls_hidden && !self.custom_survives_hidden_controls(index) {
+            return false;
         }
+        if in_menu {
+            if !p.visible_in_menu {
+                return false;
+            }
+        } else if !p.visible_in_game {
+            return false;
+        }
+        !self.drawer_child_closed(index)
     }
     pub fn custom_at(&self, point: [f32; 2]) -> Option<usize> {
         let aspect = self.aspect();
@@ -419,12 +527,18 @@ impl TouchControls {
                 return false;
             }
             if !in_editor {
+                if self.controls_hidden && !self.custom_survives_hidden_controls(i) {
+                    return false;
+                }
                 let vis = if self.in_menu {
                     p.visible_in_menu
                 } else {
                     p.visible_in_game
                 };
                 if !vis {
+                    return false;
+                }
+                if self.drawer_child_closed(i) {
                     return false;
                 }
             }
@@ -464,20 +578,58 @@ impl TouchControls {
         let Some(btn) = self.settings.custom_buttons.get(index) else {
             return false;
         };
+        if let Some(group) = btn
+            .drawer
+            .as_ref()
+            .filter(|link| link.role == layout::DrawerRole::Main)
+            .map(|link| link.group.clone())
+        {
+            // Drawer main buttons only toggle their children; they emit no key events.
+            if !self.open_drawers.remove(&group) {
+                self.open_drawers.insert(group);
+            }
+            self.clicked = true;
+            self.custom_swipe_btn.insert(id, index);
+            self.custom_fingers.insert(id, Vec::new());
+            self.fingers.insert(id, (Role::Ignore, point));
+            return true;
+        }
         let active = btn.active_tokens();
-        let Some(key) = active.first().cloned() else {
+        if active.is_empty() {
             return false;
-        };
+        }
+        let mut emitted: Vec<String> = Vec::with_capacity(active.len());
+        let mut pojav_keyboard = false;
+        let mut pojav_toggle_controls = false;
+        for tok in active {
+            if tok == POJAV_TOGGLE_CONTROLS_TOKEN {
+                pojav_toggle_controls = true;
+            } else if tok == POJAV_KEYBOARD_TOKEN {
+                pojav_keyboard = true;
+            } else {
+                emitted.push(tok);
+            }
+        }
+        if pojav_toggle_controls {
+            self.controls_hidden = !self.controls_hidden;
+        }
+        if pojav_keyboard {
+            self.keyboard_requested = true;
+        }
         let placement = self.custom_placement(index);
         self.clicked = true;
         self.custom_swipe_btn.insert(id, index);
 
-        if placement.toggleable && key != "mouse.virtual.toggle" {
+        let first_emitted = emitted.first().cloned();
+        if let Some(key) = &first_emitted
+            && placement.toggleable
+            && key.as_str() != "mouse.virtual.toggle"
+        {
             // Track toggle latch strictly by button index so toggling Button A never
             // toggles or lights up Button B even if both bind the same key/action.
             let was_latched = self.latched_custom_buttons.contains(&index);
             if !was_latched {
-                for tok in &active {
+                for tok in &emitted {
                     if !self.is_token_held_anywhere(tok) {
                         self.custom_events.push((tok.clone(), true));
                     }
@@ -485,7 +637,7 @@ impl TouchControls {
                 self.latched_custom_buttons.insert(index);
             } else {
                 self.latched_custom_buttons.remove(&index);
-                for tok in active.into_iter().rev() {
+                for tok in emitted.into_iter().rev() {
                     if !self.is_token_held_anywhere(&tok) {
                         self.custom_events.push((tok, false));
                     }
@@ -523,12 +675,14 @@ impl TouchControls {
         // Ref-counted hold activation: emit press only when a token transitions 0 -> 1
         // so pressing Button B while Button A already holds the same key never fires a
         // duplicate press event or breaks Button A's ownership.
-        for tok in &active {
+        for tok in &emitted {
             if !self.is_token_held_anywhere(tok) {
                 self.custom_events.push((tok.clone(), true));
             }
         }
-        self.custom_fingers.insert(id, active);
+        if !emitted.is_empty() {
+            self.custom_fingers.insert(id, emitted);
+        }
 
         if placement.passthrough && !self.in_menu {
             self.passthrough_fingers.insert(id);
@@ -611,7 +765,11 @@ impl TouchControls {
                 .settings
                 .custom_buttons
                 .iter()
-                .any(|b| b.layouts[mode_idx].swipeable);
+                .enumerate()
+                .any(|(i, b)| {
+                    b.layouts[mode_idx].swipeable
+                        && (self.editor.is_some() || !self.drawer_child_closed(i))
+                });
             if !any_swipeable {
                 return false;
             }
@@ -752,6 +910,9 @@ impl TouchControls {
                 if p.opacity <= 0.0 && !is_goy {
                     continue;
                 }
+                if self.controls_hidden && !self.custom_survives_hidden_controls(i) {
+                    continue;
+                }
                 let vis = if self.in_menu {
                     p.visible_in_menu
                 } else {
@@ -761,6 +922,9 @@ impl TouchControls {
                     continue;
                 }
                 if is_goy && self.goy_rendered_by_ui {
+                    continue;
+                }
+                if self.drawer_child_closed(i) {
                     continue;
                 }
             }
@@ -776,7 +940,8 @@ impl TouchControls {
             let [nx, ny, nw, nh] = p.rect(aspect);
             let rect = [nx * b.width, ny * b.height, nw * b.width, nh * b.height];
             let held = self.custom_button_held(i);
-            let toggled = self.custom_button_toggled(i);
+            let toggled =
+                self.custom_button_toggled(i) || (self.drawer_open_for_button(i) && !held);
             let pressed = held || toggled;
             let label = button.label_cow();
             if is_goy {
@@ -1209,5 +1374,366 @@ mod tests {
         assert_eq!(t.hud_opacity_scale, 0.0);
         assert!(!t.sprint_latched);
         assert_eq!(t.latched_controls, 0);
+    }
+
+    #[test]
+    fn pojav_action_tokens_validate_and_use_friendly_labels() {
+        for (token, label) in [
+            ("action:pojav.keyboard", "Keyboard"),
+            ("action:pojav.toggle_controls", "Toggle Controls"),
+        ] {
+            assert!(CustomButton::valid_token(token), "{token} must survive sanitize/load");
+            assert_eq!(friendly_token_name(token), label);
+            let btn = CustomButton::new(token.into(), 0);
+            assert_eq!(btn.label(), label);
+            assert_eq!(btn.active_tokens(), vec![token.to_owned()]);
+            assert!(!CustomButton::is_keyboard_binding(token));
+            assert!(CustomButton::is_mouse_binding(token));
+        }
+        assert!(choices(false)
+            .iter()
+            .any(|(token, label)| token == "action:pojav.keyboard" && label == "Keyboard"));
+        assert!(choices(false).iter().any(|(token, label)| {
+            token == "action:pojav.toggle_controls" && label == "Toggle Controls"
+        }));
+    }
+
+    #[test]
+    fn pojav_toggle_controls_hides_controls_but_keeps_toggle_button_operable() {
+        let mut t = TouchControls::default();
+        t.viewport(1920, 1080);
+        t.settings.custom_buttons.clear();
+        let mut toggle = CustomButton::new("action:pojav.toggle_controls".into(), 0);
+        let mut other = CustomButton::new("key.keyboard.z".into(), 1);
+        for m in 0..3 {
+            toggle.layouts[m].center = [0.85, 0.85];
+            toggle.layouts[m].size = 0.10;
+            other.layouts[m].center = [0.70, 0.50];
+            other.layouts[m].size = 0.10;
+        }
+        t.settings.custom_buttons.push(toggle);
+        t.settings.custom_buttons.push(other);
+        assert!(t.visible_for_state(Control::Attack, false));
+        let toggle_p = t.custom_placement(0).center;
+        let other_p = t.custom_placement(1).center;
+
+        t.update(1, toggle_p, true, false);
+        t.update(1, toggle_p, false, true);
+        assert!(t.controls_hidden);
+        assert!(
+            t.key_events().is_empty(),
+            "toggle-controls action is consumed internally"
+        );
+        assert!(!t.visible_for_state(Control::Attack, false));
+        assert_eq!(t.control_at(t.placement(Control::Attack).center), None);
+        assert!(t.custom_at(other_p).is_none(), "ordinary custom controls hide");
+        assert_eq!(t.custom_at(toggle_p), Some(0), "toggle button stays reachable");
+        assert!(t.custom_visible_for_state(0, false));
+        assert!(!t.custom_visible_for_state(1, false));
+
+        // Hidden controls do not own touches: drags become camera look.
+        let hit = t.placement(Control::Attack).center;
+        assert_eq!(t.update(2, hit, true, false), [0.0, 0.0]);
+        let delta = t.update(2, [hit[0] + 0.06, hit[1]], false, false);
+        assert!(delta[0] > 0.0, "drag over hidden control must turn the camera");
+        t.update(2, [hit[0] + 0.06, hit[1]], false, true);
+        assert!(t.key_events().is_empty());
+
+        // Tapping the still-visible toggle button restores the controls.
+        t.update(3, toggle_p, true, false);
+        t.update(3, toggle_p, false, true);
+        assert!(!t.controls_hidden);
+        assert!(t.visible_for_state(Control::Attack, false));
+        assert!(t.custom_at(other_p).is_some());
+        assert!(t.key_events().is_empty());
+    }
+
+    #[test]
+    fn pojav_keyboard_action_requests_keyboard_without_emitting_token() {
+        let mut t = TouchControls::default();
+        t.viewport(1920, 1080);
+        t.settings.custom_buttons.clear();
+        t.settings
+            .custom_buttons
+            .push(CustomButton::new("action:pojav.keyboard".into(), 0));
+        let p = t.custom_placement(0).center;
+        t.update(1, p, true, false);
+        assert!(t.take_keyboard_request());
+        assert!(!t.take_keyboard_request());
+        assert!(t.key_events().is_empty());
+        t.update(1, p, false, true);
+        assert!(t.key_events().is_empty());
+        // Pojav's keyboard button is hideable, unlike toggle-controls.
+        t.controls_hidden = true;
+        assert!(t.custom_at(p).is_none());
+        assert!(!t.custom_visible_for_state(0, false));
+    }
+
+    fn drawer_link(
+        group: &str,
+        role: layout::DrawerRole,
+        orientation: layout::DrawerOrientation,
+        index: usize,
+        offset: [f32; 2],
+    ) -> layout::DrawerLink {
+        layout::DrawerLink {
+            group: group.into(),
+            role,
+            orientation,
+            index,
+            offset,
+        }
+    }
+
+    fn place_all(btn: &mut CustomButton, center: [f32; 2], size: f32) {
+        for m in 0..3 {
+            btn.layouts[m].center = center;
+            btn.layouts[m].size = size;
+        }
+    }
+
+    fn drawer_test_controls() -> TouchControls {
+        let mut t = TouchControls::default();
+        t.viewport(1920, 1080);
+        t.settings.set_control_style(layout::ControlStyle::GoyControl);
+        t.settings.custom_buttons.clear();
+        t
+    }
+
+    fn push_drawer_pair(
+        t: &mut TouchControls,
+        main_center: [f32; 2],
+        child_center: [f32; 2],
+        offset: [f32; 2],
+        orientation: layout::DrawerOrientation,
+    ) {
+        let mut main = CustomButton::new("key.keyboard.z".into(), 0);
+        place_all(&mut main, main_center, 0.10);
+        main.drawer = Some(drawer_link(
+            "drawer-a",
+            layout::DrawerRole::Main,
+            orientation,
+            0,
+            [0.0, 0.0],
+        ));
+        let mut child = CustomButton::new("key.keyboard.a".into(), 1);
+        place_all(&mut child, child_center, 0.08);
+        child.drawer = Some(drawer_link(
+            "drawer-a",
+            layout::DrawerRole::Child,
+            orientation,
+            1,
+            offset,
+        ));
+        t.settings.custom_buttons.push(main);
+        t.settings.custom_buttons.push(child);
+    }
+
+    #[test]
+    fn drawer_main_toggles_children_and_emits_no_keys() {
+        let mut t = drawer_test_controls();
+        push_drawer_pair(
+            &mut t,
+            [0.75, 0.75],
+            [0.10, 0.10],
+            [-0.15, 0.0],
+            layout::DrawerOrientation::Left,
+        );
+        let main_center = t.custom_placement(0).center;
+        let child_center = t.custom_placement(1).center;
+        assert!((child_center[0] - (main_center[0] - 0.15)).abs() < 1e-4);
+        assert!(!t.drawer_is_open("drawer-a"));
+        assert!(!t.drawer_open_for_button(0));
+        assert!(!t.custom_visible_for_state(1, false));
+        assert_ne!(t.custom_at(child_center), Some(1));
+
+        // Main button toggles the drawer and emits no key events despite its binding.
+        t.update(1, main_center, true, false);
+        assert!(t.drawer_is_open("drawer-a"));
+        assert!(t.drawer_open_for_button(0));
+        assert!(t.clicked);
+        assert!(t.key_events().is_empty());
+        t.update(1, main_center, false, true);
+        assert!(t.key_events().is_empty());
+        assert!(t.custom_visible_for_state(1, false));
+        assert_eq!(t.custom_at(child_center), Some(1));
+
+        // Open child behaves like a normal button.
+        t.update(2, child_center, true, false);
+        assert_eq!(t.key_events(), [("key.keyboard.a".into(), true)]);
+        t.update(2, child_center, false, true);
+        assert_eq!(t.key_events(), [("key.keyboard.a".into(), false)]);
+
+        // Tapping the main button again closes the drawer and hides the child.
+        t.update(3, main_center, true, false);
+        t.update(3, main_center, false, true);
+        assert!(!t.drawer_is_open("drawer-a"));
+        assert!(!t.drawer_open_for_button(0));
+        assert!(t.key_events().is_empty());
+        assert!(!t.custom_visible_for_state(1, false));
+        assert_ne!(t.custom_at(child_center), Some(1));
+    }
+
+    #[test]
+    fn drawer_child_placement_follows_main_unless_free() {
+        let mut t = drawer_test_controls();
+        let mut main = CustomButton::new("key.keyboard.unknown".into(), 0);
+        place_all(&mut main, [0.40, 0.50], 0.12);
+        for m in 0..3 {
+            main.layouts[m].width_ratio = 1.5;
+            main.layouts[m].height_ratio = 2.0;
+        }
+        main.drawer = Some(drawer_link(
+            "drawer-a",
+            layout::DrawerRole::Main,
+            layout::DrawerOrientation::Left,
+            0,
+            [0.0, 0.0],
+        ));
+        let mut aligned = CustomButton::new("key.keyboard.a".into(), 1);
+        place_all(&mut aligned, [0.90, 0.90], 0.05);
+        for m in 0..3 {
+            aligned.layouts[m].width_ratio = 0.5;
+            aligned.layouts[m].height_ratio = 0.5;
+        }
+        aligned.drawer = Some(drawer_link(
+            "drawer-a",
+            layout::DrawerRole::Child,
+            layout::DrawerOrientation::Left,
+            1,
+            [-0.12, 0.03],
+        ));
+        let mut free = CustomButton::new("key.keyboard.b".into(), 2);
+        place_all(&mut free, [0.75, 0.25], 0.07);
+        for m in 0..3 {
+            free.layouts[m].width_ratio = 1.2;
+            free.layouts[m].height_ratio = 0.8;
+        }
+        free.drawer = Some(drawer_link(
+            "drawer-a",
+            layout::DrawerRole::Child,
+            layout::DrawerOrientation::Free,
+            2,
+            [-0.30, -0.20],
+        ));
+        t.settings.custom_buttons.extend([main, aligned, free]);
+
+        let parent = t.custom_placement(0);
+        let child = t.custom_placement(1);
+        assert!((child.center[0] - (parent.center[0] - 0.12)).abs() < 1e-4);
+        assert!((child.center[1] - (parent.center[1] + 0.03)).abs() < 1e-4);
+        assert_eq!(child.size, parent.size);
+        assert_eq!(child.width_ratio, parent.width_ratio);
+        assert_eq!(child.height_ratio, parent.height_ratio);
+        let free_child = t.custom_placement(2);
+        assert!((free_child.center[0] - 0.75).abs() < 1e-4);
+        assert!((free_child.center[1] - 0.25).abs() < 1e-4);
+        assert!(free_child.size != parent.size);
+
+        // Left-handed mirrors the aligned drawer consistently with the main button.
+        t.settings.left_handed = true;
+        let parent_lh = t.custom_placement(0);
+        let child_lh = t.custom_placement(1);
+        assert!((parent_lh.center[0] - (1.0 - parent.center[0])).abs() < 1e-4);
+        assert!((child_lh.center[0] - (1.0 - (0.40 - 0.12))).abs() < 1e-4);
+    }
+
+    #[test]
+    fn closed_drawer_child_does_not_steal_camera_look_or_swipe() {
+        let mut t = drawer_test_controls();
+        let mut main = CustomButton::new("key.keyboard.unknown".into(), 0);
+        place_all(&mut main, [0.80, 0.80], 0.10);
+        main.drawer = Some(drawer_link(
+            "drawer-a",
+            layout::DrawerRole::Main,
+            layout::DrawerOrientation::Left,
+            0,
+            [0.0, 0.0],
+        ));
+        let mut child = CustomButton::new("key.keyboard.1".into(), 1);
+        place_all(&mut child, [0.30, 0.30], 0.12);
+        for m in 0..3 {
+            child.layouts[m].swipeable = true;
+        }
+        child.drawer = Some(drawer_link(
+            "drawer-a",
+            layout::DrawerRole::Child,
+            layout::DrawerOrientation::Free,
+            1,
+            [0.0, 0.0],
+        ));
+        t.settings.custom_buttons.extend([main, child]);
+        let child_center = t.custom_placement(1).center;
+
+        // Direct drag on a closed child turns the camera instead of consuming the touch.
+        t.update(1, child_center, true, false);
+        let delta = t.update(1, [child_center[0] + 0.06, child_center[1]], false, false);
+        assert!(delta[0] > 0.0, "drag over closed drawer child must turn camera");
+        t.update(1, [child_center[0] + 0.06, child_center[1]], false, true);
+        assert!(t.key_events().is_empty());
+
+        // Sliding over a closed swipeable child does not trigger it.
+        t.update(2, [0.40, 0.40], true, false);
+        let delta = t.update(2, child_center, false, false);
+        assert!(delta[0] != 0.0 || delta[1] != 0.0);
+        assert!(t.key_events().is_empty());
+        assert!(!t.custom_fingers.contains_key(&2));
+        t.update(2, child_center, false, true);
+        assert!(t.key_events().is_empty());
+    }
+
+    #[test]
+    fn controls_hidden_hides_drawer_main_and_open_children() {
+        let mut t = drawer_test_controls();
+        push_drawer_pair(
+            &mut t,
+            [0.75, 0.75],
+            [0.10, 0.10],
+            [-0.15, 0.0],
+            layout::DrawerOrientation::Left,
+        );
+        let main_center = t.custom_placement(0).center;
+        let child_center = t.custom_placement(1).center;
+        t.update(1, main_center, true, false);
+        t.update(1, main_center, false, true);
+        assert!(t.drawer_is_open("drawer-a"));
+        assert!(t.custom_visible_for_state(1, false));
+
+        t.controls_hidden = true;
+        assert!(!t.custom_visible_for_state(0, false));
+        assert!(!t.custom_visible_for_state(1, false));
+        assert!(t.custom_at(main_center).is_none());
+        assert!(t.custom_at(child_center).is_none());
+        t.controls_hidden = false;
+        assert!(t.custom_visible_for_state(0, false));
+        assert!(t.custom_visible_for_state(1, false));
+    }
+
+    #[test]
+    fn editor_shows_closed_drawer_children_and_removing_main_detaches_them() {
+        let mut t = drawer_test_controls();
+        push_drawer_pair(
+            &mut t,
+            [0.75, 0.75],
+            [0.10, 0.10],
+            [-0.15, 0.0],
+            layout::DrawerOrientation::Left,
+        );
+        let child_center = t.custom_placement(1).center;
+        assert!(!t.drawer_is_open("drawer-a"));
+        t.open_editor();
+        assert!(t.custom_visible_for_state(1, false));
+        assert_eq!(t.custom_at(child_center), Some(1));
+        t.cancel_editor();
+
+        // Deleting the main button detaches orphaned children into normal buttons.
+        t.remove_custom_button(0);
+        assert_eq!(t.settings.custom_buttons.len(), 1);
+        assert!(t.settings.custom_buttons[0].drawer.is_none());
+        assert!(!t.settings.custom_buttons[0].is_drawer_child());
+        assert!(t.custom_visible_for_state(0, false));
+        let detached_center = t.custom_placement(0).center;
+        assert_eq!(t.custom_at(detached_center), Some(0));
+        assert!(!t.drawer_is_open("drawer-a"));
     }
 }

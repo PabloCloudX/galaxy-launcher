@@ -1,4 +1,4 @@
-package dev.horizon.android.compose
+package com.galaxy.launcher.compose
 
 import android.graphics.Typeface
 import android.os.Build
@@ -81,25 +81,26 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-private const val HORIZON_DISCORD_URL = "https://discord.gg/CjyWBu2mC7"
-private const val HORIZON_GITHUB_URL = "https://github.com/GoyDevv/Horizon-Android"
+private const val GALAXY_GITHUB_URL = "https://github.com/galaxy-launcher/galaxy-launcher"
 
 private val PixelCardShape = RoundedCornerShape(8.dp)
 private val PixelButtonShape = RoundedCornerShape(6.dp)
 private val PixelChipShape = RoundedCornerShape(6.dp)
 private val PixelBorderWidth = 2.dp
 
-private val ObsidianBg = Color(0xFF0A0E14)
-private val ObsidianSurface = Color(0xFF131A24)
-private val ObsidianSurfaceElevated = Color(0xFF1B2533)
-private val ObsidianBorder = Color(0xFF2D3E52)
-private val EmeraldPrimary = Color(0xFF34D399)
-private val EmeraldContainer = Color(0xFF0E3A2B)
-private val EmeraldOnPrimary = Color(0xFF052418)
-private val DiamondAccent = Color(0xFF38BDF8)
-private val DiamondContainer = Color(0xFF0E2C3E)
-private val ObsidianText = Color(0xFFF4F7FB)
-private val ObsidianMuted = Color(0xFFA9BACB)
+private val SpaceBg = Color(0xFF06050F)
+private val SpaceSurface = Color(0xFF0D0A1B)
+private val SpaceElevated = Color(0xFF18132E)
+private val SpaceBorder = Color(0xFF2A2450)
+private val SupernovaCyan = Color(0xFF7DE8FF)
+private val SupernovaContainer = Color(0xFF0E2A3D)
+private val SupernovaOnPrimary = Color(0xFF051319)
+private val PlasmaMagenta = Color(0xFFFF5CD6)
+private val PlasmaContainer = Color(0xFF3A1233)
+private val PlasmaOnSecondary = Color(0xFF2A0620)
+private val NebulaViolet = Color(0xFF7A4DFF)
+private val SpaceText = Color(0xFFF4F5FF)
+private val SpaceMuted = Color(0xFFB9B6D9)
 
 private val RendererPresets = listOf(
     "Vulkan / compatibility",
@@ -114,7 +115,7 @@ private val FpsPresets = listOf(
 )
 
 /**
- * Crisp Minecraft-native pixel font loader for Horizon Android.
+ * Crisp Minecraft-native pixel font loader for Galaxy Launcher.
  * Prioritizes bundled Monocraft / Minecraft TTF assets before falling back
  * to PixelifySans and system monospace.
  */
@@ -146,7 +147,7 @@ fun rememberMinecraftFontFamily(): FontFamily {
 @Composable
 fun rememberPixelifySansFontFamily(): FontFamily = rememberMinecraftFontFamily()
 
-fun buildHorizonPixelTypography(pixelFamily: FontFamily): Typography = Typography(
+fun buildGalaxyPixelTypography(pixelFamily: FontFamily): Typography = Typography(
     displayLarge = TextStyle(
         fontFamily = pixelFamily,
         fontWeight = FontWeight.Bold,
@@ -240,27 +241,29 @@ fun buildHorizonPixelTypography(pixelFamily: FontFamily): Typography = Typograph
     ),
 )
 
-private val ObsidianMinecraftDarkScheme = darkColorScheme(
-    primary = EmeraldPrimary,
-    onPrimary = EmeraldOnPrimary,
-    primaryContainer = EmeraldContainer,
-    onPrimaryContainer = Color(0xFFD1FAE5),
-    secondary = DiamondAccent,
-    onSecondary = Color(0xFF042233),
-    secondaryContainer = DiamondContainer,
-    onSecondaryContainer = Color(0xFFD8F3FF),
-    tertiary = DiamondAccent,
-    onTertiary = Color(0xFF042233),
-    background = ObsidianBg,
-    surface = ObsidianSurface,
-    surfaceVariant = ObsidianSurfaceElevated,
-    onBackground = ObsidianText,
-    onSurface = ObsidianText,
-    onSurfaceVariant = ObsidianMuted,
-    outline = ObsidianBorder,
+private val GalaxySupernovaDarkScheme = darkColorScheme(
+    primary = SupernovaCyan,
+    onPrimary = SupernovaOnPrimary,
+    primaryContainer = SupernovaContainer,
+    onPrimaryContainer = Color(0xFFD6F8FF),
+    secondary = PlasmaMagenta,
+    onSecondary = PlasmaOnSecondary,
+    secondaryContainer = PlasmaContainer,
+    onSecondaryContainer = Color(0xFFFFD9F4),
+    tertiary = NebulaViolet,
+    onTertiary = Color(0xFFFFFFFF),
+    tertiaryContainer = Color(0xFF2A1A66),
+    onTertiaryContainer = Color(0xFFDDD2FF),
+    background = SpaceBg,
+    surface = SpaceSurface,
+    surfaceVariant = SpaceElevated,
+    onBackground = SpaceText,
+    onSurface = SpaceText,
+    onSurfaceVariant = SpaceMuted,
+    outline = SpaceBorder,
 )
 
-enum class HorizonDestination(val label: String) {
+enum class GalaxyDestination(val label: String) {
     Play("Play"),
     Mods("Mods"),
     Packs("Resource Pack"),
@@ -271,15 +274,15 @@ enum class HorizonDestination(val label: String) {
     Skins("Skins"),
 }
 
-enum class HorizonCompilerMode(val label: String) {
-    JarMod("Java .jar -> Horizon"),
+enum class GalaxyCompilerMode(val label: String) {
+    JarMod("Java .jar -> Galaxy"),
     Modpack("Modpack (.mrpack)"),
     DataPackUpgrade("26.3 Data Pack"),
     NativeSoBuild("Native .so Build"),
 }
 
 @Composable
-fun HorizonMaterialYouTheme(
+fun GalaxyMaterialYouTheme(
     darkTheme: Boolean = true,
     dynamicColor: Boolean = false,
     content: @Composable () -> Unit,
@@ -287,13 +290,13 @@ fun HorizonMaterialYouTheme(
     val context = LocalContext.current
     val pixelFontFamily = rememberMinecraftFontFamily()
     val pixelTypography = remember(pixelFontFamily) {
-        buildHorizonPixelTypography(pixelFontFamily)
+        buildGalaxyPixelTypography(pixelFontFamily)
     }
     val colorScheme = when {
         dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
             if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
         }
-        darkTheme -> ObsidianMinecraftDarkScheme
+        darkTheme -> GalaxySupernovaDarkScheme
         else -> lightColorScheme()
     }
     MaterialTheme(
@@ -306,7 +309,7 @@ fun HorizonMaterialYouTheme(
 @Composable
 fun AnimatedMaterialYouAuroraBackground(modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme
-    val transition = rememberInfiniteTransition(label = "obsidian_emerald_ambient")
+    val transition = rememberInfiniteTransition(label = "supernova_ambient")
     val phaseA by transition.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
@@ -345,8 +348,8 @@ fun AnimatedMaterialYouAuroraBackground(modifier: Modifier = Modifier) {
 }
 
 @Composable
-fun HorizonArchiveMigrationNoticeCard(
-    onJoinDiscord: () -> Unit,
+fun GalaxySupernovaBannerCard(
+    onOpenRepository: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Card(
@@ -371,14 +374,14 @@ fun HorizonArchiveMigrationNoticeCard(
                 verticalArrangement = Arrangement.spacedBy(3.dp),
             ) {
                 Text(
-                    text = "ARCHIVING SOON • MOVING TO DIAMOND LAUNCHER",
+                    text = "SUPERNOVA THEME",
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.secondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = "Horizon Android will soon be archived and replaced by Diamond Launcher.",
+                    text = "Deep space surfaces with a cyan core and magenta plasma accents.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSecondaryContainer,
                     maxLines = 2,
@@ -386,7 +389,7 @@ fun HorizonArchiveMigrationNoticeCard(
                 )
             }
             Button(
-                onClick = onJoinDiscord,
+                onClick = onOpenRepository,
                 modifier = Modifier.heightIn(min = 44.dp),
                 shape = PixelButtonShape,
                 colors = ButtonDefaults.buttonColors(
@@ -396,7 +399,7 @@ fun HorizonArchiveMigrationNoticeCard(
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
             ) {
                 Text(
-                    text = "Join Discord",
+                    text = "Open repository",
                     style = MaterialTheme.typography.labelLarge,
                 )
             }
@@ -405,19 +408,19 @@ fun HorizonArchiveMigrationNoticeCard(
 }
 
 @Composable
-fun HorizonComposeLauncherApp(
+fun GalaxyComposeLauncherApp(
     playerName: String = "byzindian",
     profileNumber: Int = 1,
     activeModsCount: Int = 12,
     onLaunchGame: () -> Unit = {},
     onOpenControlEditor: () -> Unit = {},
-    onRunPortPackCompiler: (HorizonCompilerMode, String) -> Unit = { _, _ -> },
+    onRunPortPackCompiler: (GalaxyCompilerMode, String) -> Unit = { _, _ -> },
     onCycleRenderer: (String) -> Unit = {},
     onCycleFpsPreset: (String) -> Unit = {},
     onSelectProfile: (Int) -> Unit = {},
     onOpenUrl: ((String) -> Unit)? = null,
 ) {
-    HorizonMaterialYouTheme {
+    GalaxyMaterialYouTheme {
         val uriHandler = LocalUriHandler.current
         val openLink: (String) -> Unit = { url ->
             if (onOpenUrl != null) {
@@ -427,8 +430,8 @@ fun HorizonComposeLauncherApp(
             }
         }
 
-        var currentPage by remember { mutableStateOf(HorizonDestination.Play) }
-        var compilerMode by remember { mutableStateOf(HorizonCompilerMode.JarMod) }
+        var currentPage by remember { mutableStateOf(GalaxyDestination.Play) }
+        var compilerMode by remember { mutableStateOf(GalaxyCompilerMode.JarMod) }
         var compilerQuery by remember { mutableStateOf("") }
         var selectedProfile by remember(profileNumber) { mutableIntStateOf(profileNumber.coerceIn(1, 5)) }
         var rendererIdx by remember { mutableIntStateOf(0) }
@@ -454,7 +457,7 @@ fun HorizonComposeLauncherApp(
             AnimatedMaterialYouAuroraBackground()
 
             Row(modifier = Modifier.fillMaxSize().padding(12.dp)) {
-                // Left Obsidian Minecraft NavigationRail with crisp 2dp border & >= 44dp touch targets
+                // Left Galaxy Launcher NavigationRail with crisp 2dp border & >= 44dp touch targets
                 NavigationRail(
                     modifier = Modifier
                         .fillMaxHeight()
@@ -477,9 +480,14 @@ fun HorizonComposeLauncherApp(
                             verticalArrangement = Arrangement.spacedBy(2.dp),
                         ) {
                             Text(
-                                text = "HORIZON",
+                                text = "GALAXY LAUNCHER",
                                 style = MaterialTheme.typography.titleMedium,
                                 color = MaterialTheme.colorScheme.primary,
+                            )
+                            Text(
+                                text = "Supernova",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.secondary,
                             )
                             Text(
                                 text = "$playerName • P$selectedProfile",
@@ -490,7 +498,7 @@ fun HorizonComposeLauncherApp(
                             )
                         }
 
-                        HorizonDestination.entries.forEach { dest ->
+                        GalaxyDestination.entries.forEach { dest ->
                             val selected = currentPage == dest
                             NavigationRailItem(
                                 modifier = Modifier.heightIn(min = 44.dp),
@@ -539,7 +547,7 @@ fun HorizonComposeLauncherApp(
                     label = "page_content",
                 ) { page ->
                     when (page) {
-                        HorizonDestination.Play -> HorizonPlayDashboard(
+                        GalaxyDestination.Play -> GalaxyPlayDashboard(
                             profileNumber = selectedProfile,
                             activeModsCount = activeModsCount,
                             rendererLabel = activeRenderer,
@@ -549,19 +557,18 @@ fun HorizonComposeLauncherApp(
                             onCycleRenderer = cycleRenderer,
                             onCycleFps = cycleFps,
                             onOpenControlEditor = onOpenControlEditor,
-                            onOpenCompiler = { currentPage = HorizonDestination.Compiler },
-                            onOpenMods = { currentPage = HorizonDestination.Mods },
-                            onJoinDiscord = { openLink(HORIZON_DISCORD_URL) },
-                            onOpenGitHub = { openLink(HORIZON_GITHUB_URL) },
+                            onOpenCompiler = { currentPage = GalaxyDestination.Compiler },
+                            onOpenMods = { currentPage = GalaxyDestination.Mods },
+                            onOpenGitHub = { openLink(GALAXY_GITHUB_URL) },
                         )
-                        HorizonDestination.Compiler -> HorizonCompilerWorkbench(
+                        GalaxyDestination.Compiler -> GalaxyCompilerWorkbench(
                             mode = compilerMode,
                             onModeChange = { compilerMode = it },
                             query = compilerQuery,
                             onQueryChange = { compilerQuery = it },
                             onExecute = { onRunPortPackCompiler(compilerMode, compilerQuery) },
                         )
-                        HorizonDestination.Settings -> HorizonSettingsOverview(
+                        GalaxyDestination.Settings -> GalaxySettingsOverview(
                             playerName = playerName,
                             profileNumber = selectedProfile,
                             rendererLabel = activeRenderer,
@@ -570,13 +577,13 @@ fun HorizonComposeLauncherApp(
                             onCycleFps = cycleFps,
                             onSelectProfile = cycleProfile,
                             onOpenControlEditor = onOpenControlEditor,
-                            onJoinDiscord = { openLink(HORIZON_DISCORD_URL) },
+                            onOpenGitHub = { openLink(GALAXY_GITHUB_URL) },
                         )
-                        else -> HorizonCatalogPanel(
+                        else -> GalaxyCatalogPanel(
                             destination = page,
                             activeModsCount = activeModsCount,
-                            onOpenCompiler = { currentPage = HorizonDestination.Compiler },
-                            onOpenSettings = { currentPage = HorizonDestination.Settings },
+                            onOpenCompiler = { currentPage = GalaxyDestination.Compiler },
+                            onOpenSettings = { currentPage = GalaxyDestination.Settings },
                         )
                     }
                 }
@@ -586,7 +593,7 @@ fun HorizonComposeLauncherApp(
 }
 
 @Composable
-private fun HorizonPlayDashboard(
+private fun GalaxyPlayDashboard(
     profileNumber: Int,
     activeModsCount: Int,
     rendererLabel: String,
@@ -598,7 +605,6 @@ private fun HorizonPlayDashboard(
     onOpenControlEditor: () -> Unit,
     onOpenCompiler: () -> Unit,
     onOpenMods: () -> Unit,
-    onJoinDiscord: () -> Unit,
     onOpenGitHub: () -> Unit,
 ) {
     Column(
@@ -607,7 +613,7 @@ private fun HorizonPlayDashboard(
             .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        // 1. Hero Banner ElevatedCard with crisp 2dp obsidian/emerald frame & interactive config chips
+        // 1. Hero Banner ElevatedCard with crisp 2dp supernova frame & interactive config chips
         ElevatedCard(
             modifier = Modifier
                 .fillMaxWidth()
@@ -722,7 +728,7 @@ private fun HorizonPlayDashboard(
                         ),
                         label = {
                             Text(
-                                text = "Controls: GoyControl",
+                                text = "Controls: Galaxy Touch",
                                 style = MaterialTheme.typography.labelMedium,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -733,10 +739,10 @@ private fun HorizonPlayDashboard(
             }
         }
 
-        // 2. Mandatory Archive & Migration Notice Banner with working Join Discord CTA
-        HorizonArchiveMigrationNoticeCard(onJoinDiscord = onJoinDiscord)
+        // 2. Supernova Theme Info Banner with repository link
+        GalaxySupernovaBannerCard(onOpenRepository = onOpenGitHub)
 
-        // 3. 2-Column Obsidian Bento Grid (Left: What's New + Discord/GitHub; Right: Mod Loader & Compiler)
+        // 3. 2-Column Deep Space Bento Grid (Left: What's New + GitHub; Right: Galaxy Mod Engine & Compiler)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -755,7 +761,7 @@ private fun HorizonPlayDashboard(
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
-                            text = "CHANGELOG — MINECRAFT 26.3 • HORIZON ANDROID v1.0.2",
+                            text = "CHANGELOG — MINECRAFT 26.3 • GALAXY LAUNCHER v1.0.2",
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.primary,
                         )
@@ -765,24 +771,17 @@ private fun HorizonPlayDashboard(
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                         Text(
-                            text = "• Native horizon-port-pack compiler (.jar -> .hmod) & Modrinth auto-port",
+                            text = "• Native Galaxy mod compiler (.jar -> .hmod) & Modrinth auto-port",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                         Text(
-                            text = "• Crisp Minecraft pixel typography, obsidian & emerald UI & GoyControl snap-grid",
+                            text = "• Crisp Minecraft pixel typography, supernova theme & Galaxy Touch snap-grid",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilledTonalButton(
-                            onClick = onJoinDiscord,
-                            modifier = Modifier.heightIn(min = 44.dp),
-                            shape = PixelButtonShape,
-                        ) {
-                            Text("Join Discord", style = MaterialTheme.typography.labelLarge)
-                        }
                         FilledTonalButton(
                             onClick = onOpenGitHub,
                             modifier = Modifier.heightIn(min = 44.dp),
@@ -808,12 +807,12 @@ private fun HorizonPlayDashboard(
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
-                            text = "Mod Loader & Compiler",
+                            text = "Galaxy Mod Engine",
                             style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                         Text(
-                            text = "horizon-port-pack • API 415 • .hmod",
+                            text = "Galaxy mod compiler • API 415 • .hmod",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.secondary,
                         )
@@ -823,7 +822,7 @@ private fun HorizonPlayDashboard(
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                         Text(
-                            text = "• 60 Built-in Horizon Mods & Shaders Ready",
+                            text = "• 60 Built-in Galaxy Mods & Shaders Ready",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -868,7 +867,7 @@ private data class CatalogEntry(
 )
 
 @Composable
-private fun HorizonSettingsOverview(
+private fun GalaxySettingsOverview(
     playerName: String,
     profileNumber: Int,
     rendererLabel: String,
@@ -877,7 +876,7 @@ private fun HorizonSettingsOverview(
     onCycleFps: () -> Unit,
     onSelectProfile: () -> Unit,
     onOpenControlEditor: () -> Unit,
-    onJoinDiscord: () -> Unit,
+    onOpenGitHub: () -> Unit,
 ) {
     var settingsQuery by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf("All") }
@@ -911,7 +910,7 @@ private fun HorizonSettingsOverview(
         SettingsEntry(
             category = "Controls",
             title = "Touch Controls & HUD Studio",
-            subtitle = "Edit MCPE / GoyControl layouts, snap-grid, and Event Slots #1–#4",
+            subtitle = "Edit MCPE / Galaxy Touch layouts, snap-grid, and Event Slots #1–#4",
             actionLabel = "Control Editor",
             accent = true,
             onClick = onOpenControlEditor,
@@ -989,7 +988,7 @@ private fun HorizonSettingsOverview(
         }
 
         filtered.forEach { entry ->
-            HorizonSettingsRowCard(
+            GalaxySettingsRowCard(
                 category = entry.category,
                 title = entry.title,
                 subtitle = entry.subtitle,
@@ -998,12 +997,12 @@ private fun HorizonSettingsOverview(
                 onClick = entry.onClick,
             )
         }
-        HorizonArchiveMigrationNoticeCard(onJoinDiscord = onJoinDiscord)
+        GalaxySupernovaBannerCard(onOpenRepository = onOpenGitHub)
     }
 }
 
 @Composable
-private fun HorizonSettingsRowCard(
+private fun GalaxySettingsRowCard(
     category: String,
     title: String,
     subtitle: String,
@@ -1071,8 +1070,8 @@ private fun HorizonSettingsRowCard(
 }
 
 @Composable
-private fun HorizonCatalogPanel(
-    destination: HorizonDestination,
+private fun GalaxyCatalogPanel(
+    destination: GalaxyDestination,
     activeModsCount: Int,
     onOpenCompiler: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -1083,30 +1082,30 @@ private fun HorizonCatalogPanel(
 
     val catalogItems = remember(destination) {
         when (destination) {
-            HorizonDestination.Mods -> listOf(
-                CatalogEntry("Sodium-Horizon Vulkan", "Chunk mesh & Vulkan instancing boost", "26.3 Ready", true, true),
+            GalaxyDestination.Mods -> listOf(
+                CatalogEntry("Sodium-Galaxy Vulkan", "Chunk mesh & Vulkan instancing boost", "26.3 Ready", true, true),
                 CatalogEntry("Zoom & Spyglass Plus", "Smooth optical zoom with touch-gesture support", "Installed", true, true),
-                CatalogEntry("Minimap & Waypoints", "Obsidian HUD minimap with death markers", "Installed", true, false),
+                CatalogEntry("Minimap & Waypoints", "Deep-space HUD minimap with death markers", "Installed", true, false),
                 CatalogEntry("SmartF3 Overlay", "Compact mobile FPS, biome & chunk telemetry", "26.3 Ready", false, true),
             )
-            HorizonDestination.Packs -> listOf(
+            GalaxyDestination.Packs -> listOf(
                 CatalogEntry("Faithful 32x Mobile", "Crisp 32x textures tuned for high-DPI phones", "26.3 Ready", true, true),
-                CatalogEntry("Vanilla Tweaks Dark UI", "Obsidian inventory & hotbar refresh", "Installed", true, false),
+                CatalogEntry("Vanilla Tweaks Dark UI", "Deep-space inventory & hotbar refresh", "Installed", true, false),
                 CatalogEntry("Monocraft Pixel HUD", "Authentic Minecraft bitmap typography pack", "26.3 Ready", true, true),
             )
-            HorizonDestination.Shaders -> listOf(
-                CatalogEntry("Horizon PBR Lite", "Mobile Vulkan water reflections & soft clouds", "26.3 Ready", true, true),
+            GalaxyDestination.Shaders -> listOf(
+                CatalogEntry("Galaxy PBR Lite", "Mobile Vulkan water reflections & soft clouds", "26.3 Ready", true, true),
                 CatalogEntry("Complementary Mobile", "Balanced lighting & atmospheric fog", "Recommended", false, true),
                 CatalogEntry("Fast Vanilla+ Shadows", "120Hz-friendly dynamic sun shadows", "Installed", true, false),
             )
-            HorizonDestination.Skins -> listOf(
+            GalaxyDestination.Skins -> listOf(
                 CatalogEntry("Active Player Skin", "Synced from Microsoft / Ely.by / Offline wardrobe", "Installed", true, true),
                 CatalogEntry("Slim (Alex) 3px Arms", "Switch model arm geometry with live preview", "26.3 Ready", true, false),
                 CatalogEntry("Cape & Elytra Layer", "Toggle HD capes & custom Elytra textures", "Recommended", false, true),
             )
             else -> listOf(
                 CatalogEntry("Active Profile Bundle", "$activeModsCount enabled mods & packs ready to launch", "Installed", true, true),
-                CatalogEntry("horizon-port-pack Cache", "Compiled .hmod artifacts for Minecraft 26.3", "26.3 Ready", true, true),
+                CatalogEntry("Galaxy port compiler Cache", "Compiled .hmod artifacts for Minecraft 26.3", "26.3 Ready", true, true),
                 CatalogEntry("Bundled Android Mods", "Zoom, Minimap, Recipes & SmartF3 statically linked", "Installed", true, false),
             )
         }
@@ -1148,12 +1147,12 @@ private fun HorizonCatalogPanel(
             ) {
                 Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
                     Text(
-                        text = "${destination.label} — Horizon Android v1.0.2",
+                        text = "${destination.label} — Galaxy Launcher v1.0.2",
                         style = MaterialTheme.typography.headlineSmall,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                     Text(
-                        text = "Active profile mods: $activeModsCount enabled • Monocraft Obsidian UI",
+                        text = "Active profile mods: $activeModsCount enabled • Monocraft Supernova UI",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -1274,9 +1273,9 @@ private fun HorizonCatalogPanel(
 }
 
 @Composable
-private fun HorizonCompilerWorkbench(
-    mode: HorizonCompilerMode,
-    onModeChange: (HorizonCompilerMode) -> Unit,
+private fun GalaxyCompilerWorkbench(
+    mode: GalaxyCompilerMode,
+    onModeChange: (GalaxyCompilerMode) -> Unit,
     query: String,
     onQueryChange: (String) -> Unit,
     onExecute: () -> Unit,
@@ -1291,19 +1290,19 @@ private fun HorizonCompilerWorkbench(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = "horizon-port-pack & Native Compiler",
+                text = "Galaxy Port Compiler",
                 style = MaterialTheme.typography.titleLarge,
                 color = MaterialTheme.colorScheme.onSurface,
             )
             SingleChoiceSegmentedButtonRow {
-                HorizonCompilerMode.entries.forEachIndexed { idx, item ->
+                GalaxyCompilerMode.entries.forEachIndexed { idx, item ->
                     SegmentedButton(
                         modifier = Modifier.heightIn(min = 44.dp),
                         selected = mode == item,
                         onClick = { onModeChange(item) },
                         shape = SegmentedButtonDefaults.itemShape(
                             index = idx,
-                            count = HorizonCompilerMode.entries.size,
+                            count = GalaxyCompilerMode.entries.size,
                         ),
                     ) {
                         Text(item.label, style = MaterialTheme.typography.labelMedium)
@@ -1344,7 +1343,7 @@ private fun HorizonCompilerWorkbench(
                     shape = PixelButtonShape,
                 ) {
                     Text(
-                        text = if (mode == HorizonCompilerMode.NativeSoBuild) "Build Native .so"
+                        text = if (mode == GalaxyCompilerMode.NativeSoBuild) "Build Native .so"
                         else "Port & Compile",
                         style = MaterialTheme.typography.labelLarge,
                     )

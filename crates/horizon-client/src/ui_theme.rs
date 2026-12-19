@@ -262,9 +262,12 @@ fn seg_dist(px: f32, py: f32, ax: f32, ay: f32, bx: f32, by: f32) -> f32 {
 
 /// The colour Horizon sunset logo as a 96x96 pixel grid, run-length encoded.
 /// Palette entries are `0xRRGGBB`; transparent cells (the rounded corners) are absent.
+#[allow(dead_code)]
 const HORIZON_LOGO_GRID: u32 = 96;
+#[allow(dead_code)]
 static HORIZON_LOGO_PALETTE: [u32; 18] = [0xFFE6A5, 0xDA9A72, 0x573474, 0x402D6F, 0x3F2972, 0x2F2465, 0x222054, 0x1D1C4E, 0x1B1951, 0x171748, 0x141543, 0x12163A, 0x101439, 0x101337, 0x0E1234, 0x0D102F, 0x0B0E29, 0x03040B];
 /// `(first_row, row_count, first_col, col_count, palette_index)`.
+#[allow(dead_code)]
 static HORIZON_LOGO_RUNS: [(u8, u8, u8, u8, u8); 998] = [
     (0,1,16,2,7), (0,1,18,60,11), (0,1,78,2,7), (1,1,13,1,6), (1,1,14,1,7), (1,1,15,1,11),
     (1,1,16,1,14), (1,1,17,62,15), (1,1,79,1,14), (1,1,80,1,11), (1,1,81,1,7), (1,1,82,1,6),
@@ -438,17 +441,15 @@ static HORIZON_LOGO_RUNS: [(u8, u8, u8, u8, u8); 998] = [
 fn icon_hit(icon: Icon, u: f32, v: f32) -> bool {
     match icon {
         Icon::HorizonLogo => {
-            // Single-colour Horizon sunset mark: a half sun with two gaps over a city skyline.
+            // Galaxy Launcher mark: a white-hot core inside an orbit ring with four rays.
             let dx = u - 0.50;
-            let dy = v - 0.56;
-            let sun = dy <= 0.0
-                && (dx * dx + dy * dy).sqrt() <= 0.31
-                && !(v >= 0.43 && v < 0.47)
-                && !(v >= 0.50 && v < 0.54);
-            let tower_a = u >= 0.08 && u <= 0.30 && v >= 0.66 && v <= 0.90;
-            let tower_b = u >= 0.34 && u <= 0.66 && v >= 0.72 && v <= 0.90;
-            let tower_c = u >= 0.70 && u <= 0.92 && v >= 0.60 && v <= 0.90;
-            sun || tower_a || tower_b || tower_c
+            let dy = v - 0.50;
+            let r = (dx * dx + dy * dy).sqrt();
+            let core = r <= 0.19;
+            let ring = (r - 0.36).abs() <= 0.055;
+            let ray_h = v >= 0.455 && v <= 0.545 && u >= 0.08 && u <= 0.92;
+            let ray_v = u >= 0.455 && u <= 0.545 && v >= 0.08 && v <= 0.92;
+            core || ring || ray_h || ray_v
         }
         Icon::ChevronDown => {
             seg_dist(u, v, 0.24, 0.38, 0.50, 0.64) <= 0.075
@@ -1435,30 +1436,58 @@ impl<'a> Ui<'a> {
         self.draw_horizon_logo_art(x, y, size, 1.0, 1.0);
     }
 
-    /// Draws the pixel-art Horizon sunset logo. `reveal` (0..1) uncovers it from the
-    /// bottom row up; `alpha` fades the whole mark.
+    /// Draws the Galaxy supernova mark: a white-hot core, cyan orbit ring and four
+    /// diffraction rays with a magenta plasma halo. `reveal` (0..1) scales the core up;
+    /// `alpha` fades the whole mark.
     pub fn draw_horizon_logo_art(&mut self, x: f32, y: f32, size: f32, alpha: f32, reveal: f32) {
-        let a = alpha.clamp(0.0, 1.0);
+        let a = alpha.clamp(0.0, 1.0) * reveal.clamp(0.0, 1.0);
         if a <= 0.01 || size <= 1.0 {
             return;
         }
-        let n = HORIZON_LOGO_GRID;
-        let cell = size / n as f32;
-        let first_row = ((1.0 - reveal.clamp(0.0, 1.0)) * n as f32) as u32;
-        for &(r0, rc, c0, cc, pal) in HORIZON_LOGO_RUNS.iter() {
-            let row_end = r0 as u32 + rc as u32;
-            if row_end <= first_row {
-                continue;
-            }
-            let row_start = (r0 as u32).max(first_row);
-            let col_end = c0 as u32 + cc as u32;
-            let x0 = x + c0 as f32 * cell;
-            let x1 = x + col_end as f32 * cell;
-            let y0 = y + row_start as f32 * cell;
-            let y1 = y + row_end as f32 * cell;
-            let rgb = HORIZON_LOGO_PALETTE[pal as usize];
-            self.fill(x0, y0, x1 - x0, y1 - y0, color::with_alpha(color::hex(rgb, 255), a));
-        }
+        let c = x + size * 0.5;
+        let cy = y + size * 0.5;
+        let cyan = color::hex(0x7DE8FF, 255);
+        let magenta = color::hex(0xFF5CD6, 255);
+        let violet = color::hex(0x7A4DFF, 255);
+        let white = color::hex(0xF2FDFF, 255);
+        // Plasma halo behind the core.
+        let halo = size * (0.62 + 0.16 * reveal.clamp(0.0, 1.0));
+        self.rounded(
+            c - halo * 0.5,
+            cy - halo * 0.5,
+            halo,
+            halo,
+            halo * 0.5,
+            color::with_alpha(magenta, 0.20 * a),
+        );
+        self.rounded(
+            c - halo * 0.30,
+            cy - halo * 0.30,
+            halo * 0.60,
+            halo * 0.60,
+            halo * 0.30,
+            color::with_alpha(violet, 0.30 * a),
+        );
+        // Four diffraction rays, wider than the orbit ring.
+        let ray_w = (size * 0.055).max(1.0);
+        let ray_l = size * 0.94;
+        self.rounded(c - ray_l * 0.5, cy - ray_w * 0.5, ray_l, ray_w, ray_w * 0.5, color::with_alpha(cyan, 0.88 * a));
+        self.rounded(c - ray_w * 0.5, cy - ray_l * 0.5, ray_w, ray_l, ray_w * 0.5, color::with_alpha(cyan, 0.88 * a));
+        // Orbit ring and white-hot core.
+        let ring = size * 0.66;
+        self.stroke_rounded(
+            c - ring * 0.5,
+            cy - ring * 0.5,
+            ring,
+            ring,
+            ring * 0.5,
+            (size * 0.055).max(1.0),
+            color::with_alpha(cyan, 0.95 * a),
+        );
+        let core = size * (0.26 + 0.08 * reveal.clamp(0.0, 1.0));
+        self.rounded(c - core * 0.5, cy - core * 0.5, core, core, core * 0.5, color::with_alpha(white, a));
+        let spark = size * 0.12;
+        self.rounded(c - spark * 0.5, cy - spark * 0.5, spark, spark, spark * 0.5, color::with_alpha(magenta, 0.75 * a));
     }
 
     /// The account's real head as a flat 8x8 skin face (no 3D build), so the
@@ -2900,6 +2929,10 @@ impl<'a> Ui<'a> {
     /// with a smooth 60fps animating dynamic tonal mesh & ambient glow orbs over `[x, y, w, h]` dp.
     pub fn draw_theme_background(&mut self, x: f32, y: f32, w: f32, h: f32, theme: &ResolvedTheme) {
         // The picture backgrounds replace the Material You tonal mesh entirely.
+        if theme.is_supernova {
+            self.draw_supernova(x, y, w, h);
+            return;
+        }
         if theme.is_horizon {
             self.draw_horizon_sunset(x, y, w, h);
             return;
@@ -3040,6 +3073,124 @@ impl<'a> Ui<'a> {
             gh as f32 * cell + pad,
             color,
         );
+    }
+
+    /// Animated "Supernova Bloom" background over `[x, y, w, h]` dp: deep-space
+    /// gradient, sparse twinkling stars, and a white-hot core wrapped in cyan and
+    /// magenta plasma. Frozen when reduced motion is on.
+    pub fn draw_supernova(&mut self, x: f32, y: f32, w: f32, h: f32) {
+        use std::sync::OnceLock;
+        use std::time::Instant;
+        static START: OnceLock<Instant> = OnceLock::new();
+        if w <= 0.0 || h <= 0.0 {
+            return;
+        }
+        let t = if motion::reduced_motion() || motion::launcher_animations_disabled() {
+            0.0
+        } else {
+            START.get_or_init(Instant::now).elapsed().as_secs_f32()
+        };
+        const VOID: u32 = 0x04030B;
+        const DEEP: u32 = 0x0A0718;
+        const INDIGO: u32 = 0x150B2E;
+        self.fill_gradient(
+            x,
+            y,
+            w,
+            h,
+            GradientDirection::DiagonalDown,
+            color::hex(DEEP, 255),
+            color::hex(VOID, 255),
+            Some((0.46, color::hex(INDIGO, 255))),
+            18,
+        );
+
+        // Sparse star field: fixed positions, gentle individual twinkle.
+        let mut seed = 0x9E37_79B9u32;
+        let stars = ((w * h) / 9000.0).clamp(18.0, 70.0) as u32;
+        for i in 0..stars {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            let sx = x + ((seed >> 8) & 0xFFFF) as f32 / 65535.0 * w;
+            let sy = y + ((seed >> 24) & 0xFF) as f32 / 255.0 * h;
+            let size = if i % 11 == 0 { 2.2 } else { 1.2 };
+            let twinkle = 0.35 + 0.35 * (t * (0.7 + (i % 5) as f32 * 0.16) + i as f32 * 1.7).sin();
+            let alpha = (twinkle.clamp(0.0, 0.8) * 255.0) as u8;
+            let tint = if i % 7 == 0 { 0xFFD9F4 } else if i % 5 == 0 { 0xBDF4FF } else { 0xFFFFFF };
+            self.fill(sx, sy, size, size, color::hex(tint, alpha));
+        }
+
+        // The supernova sits off-centre so the launcher content stays calm on the left.
+        let cx = x + w * (0.78 + 0.016 * (t * 0.19).sin());
+        let cy = y + h * (0.22 + 0.014 * (t * 0.23).cos());
+        let pulse = 1.0 + 0.05 * (t * 0.9).sin();
+        let base = w.min(h).max(260.0);
+
+        // Wide outer plasma: magenta then violet then cyan halo.
+        for (mult, hex, alpha) in [
+            (1.55, 0xFF5CD6u32, 0.055),
+            (1.15, 0x7A4DFFu32, 0.085),
+            (0.82, 0x2FA8FFu32, 0.10),
+            (0.55, 0x7DE8FFu32, 0.12),
+        ] {
+            let r = base * 0.62 * mult * pulse;
+            self.rounded(
+                cx - r * 0.5,
+                cy - r * 0.5,
+                r,
+                r,
+                r * 0.5,
+                color::with_alpha(color::hex(hex, 255), alpha),
+            );
+        }
+
+        // Tilted accretion ring: two offset stadium outlines.
+        let ring_w = base * 0.86 * pulse;
+        let ring_h = base * 0.30;
+        for (lift, alpha, hex) in [(0.0, 0.42, 0x7DE8FFu32), (ring_h * 0.22, 0.20, 0xFF5CD6u32)] {
+            self.stroke_rounded(
+                cx - ring_w * 0.5,
+                cy - ring_h * 0.5 + lift,
+                ring_w,
+                ring_h,
+                ring_h * 0.5,
+                (base * 0.012).clamp(2.0, 6.0),
+                color::with_alpha(color::hex(hex, 255), alpha),
+            );
+        }
+
+        // Diffraction rays from the core.
+        let ray_len = base * 0.78 * pulse;
+        self.fill(
+            cx - ray_len * 0.5,
+            cy - 1.5,
+            ray_len,
+            3.0,
+            color::with_alpha(color::hex(0xE8FBFF, 255), 0.30),
+        );
+        self.fill(
+            cx - 1.5,
+            cy - ray_len * 0.5,
+            3.0,
+            ray_len,
+            color::with_alpha(color::hex(0xE8FBFF, 255), 0.22),
+        );
+
+        // White-hot core layers.
+        for (r, hex, alpha) in [
+            (base * 0.20, 0xE8FBFFu32, 0.34),
+            (base * 0.12, 0xFFFFFFu32, 0.62),
+            (base * 0.06, 0xFFFFFFu32, 0.95),
+        ] {
+            let r = r * pulse;
+            self.rounded(
+                cx - r * 0.5,
+                cy - r * 0.5,
+                r,
+                r,
+                r * 0.5,
+                color::with_alpha(color::hex(hex, 255), alpha),
+            );
+        }
     }
 
     /// Animated pixel-art sunset landscape ("Horizon" background) over `[x, y, w, h]` dp:
@@ -3455,7 +3606,7 @@ impl<'a> Ui<'a> {
         if a <= 0.01 || size <= 4.0 {
             return;
         }
-        let glow = 0xFFB36B_u32;
+        let glow = 0x7DE8FF_u32;
         let ring_t = motion::ease_out_cubic((elapsed / 0.55).clamp(0.0, 1.0));
         let ring_r = size * (0.56 + 0.08 * ring_t);
         self.rounded(
@@ -3520,7 +3671,7 @@ impl<'a> Ui<'a> {
                 cx,
                 title_y,
                 color::with_alpha(theme.text_primary, title_t),
-                "HORIZON",
+                "GALAXY",
             );
             let sub_y = title_y + 32.0;
             self.text_centered(
@@ -3529,7 +3680,7 @@ impl<'a> Ui<'a> {
                 cx,
                 sub_y,
                 color::with_alpha(theme.text_muted, title_t * 0.9),
-                "RUST EDITION  •  ANDROID LAUNCHER",
+                "LAUNCHER  •  SUPERNOVA EDITION",
             );
 
             // Real initialization progress indicator
@@ -3611,39 +3762,13 @@ fn wordmark(atlas: &HudAtlas, batch: &mut HudBatch) {
     let top = (ui.h - block) / 2.0;
     let cx = ui.w / 2.0;
 
-    // Crisp vector H mark centered symmetrically above the wordmark
+    // Supernova mark centered symmetrically above the wordmark
     let mark_s = (size * 0.62).clamp(28.0, 52.0);
     let mark_cy = (top - mark_s * 0.72).max(mark_s * 0.6);
-    let bar_w = (mark_s * 0.14).max(3.0);
-    let bar_h = (mark_s * 0.56).max(10.0);
-    let off_x = mark_s * 0.18;
     let accent = active_theme().accent;
-    ui.rounded(
-        cx - off_x - bar_w * 0.5,
-        mark_cy - bar_h * 0.5,
-        bar_w,
-        bar_h,
-        bar_w * 0.5,
-        BOOT_TEXT,
-    );
-    ui.rounded(
-        cx + off_x - bar_w * 0.5,
-        mark_cy - bar_h * 0.5,
-        bar_w,
-        bar_h,
-        bar_w * 0.5,
-        accent,
-    );
-    ui.rounded(
-        cx - off_x,
-        mark_cy - bar_w * 0.45,
-        off_x * 2.0,
-        bar_w * 0.9,
-        bar_w * 0.45,
-        accent,
-    );
+    ui.draw_horizon_logo_art(cx - mark_s * 0.5, mark_cy - mark_s * 0.5, mark_s, 1.0, 1.0);
 
-    ui.text_centered(Face::SemiBold, size, cx, top, BOOT_TEXT, "Horizon");
+    ui.text_centered(Face::SemiBold, size, cx, top, BOOT_TEXT, "Galaxy");
     let sub_y = top + size * 1.45 + small * 0.6;
     ui.text_centered(
         Face::Medium,
@@ -3651,7 +3776,7 @@ fn wordmark(atlas: &HudAtlas, batch: &mut HudBatch) {
         cx,
         sub_y,
         BOOT_LOG,
-        "Rust based minecraft client",
+        "Minecraft Java client for Android",
     );
 
     // Symmetrical centered startup progress bar below the tagline
@@ -3740,9 +3865,10 @@ fn wrapping_lines(ui: &Ui, face: Face, size: f32, text: &str, max_w: f32) -> Vec
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum ThemePreset {
+    #[default]
+    Supernova,
     ObsidianViolet,
     CyberCyan,
-    #[default]
     EmeraldForest,
     CrimsonEmber,
     SolarGold,
@@ -3752,7 +3878,8 @@ pub enum ThemePreset {
 }
 
 impl ThemePreset {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
+        Self::Supernova,
         Self::ObsidianViolet,
         Self::CyberCyan,
         Self::EmeraldForest,
@@ -3765,6 +3892,7 @@ impl ThemePreset {
 
     pub fn label(self) -> &'static str {
         match self {
+            Self::Supernova => "Supernova",
             Self::ObsidianViolet => "Obsidian Violet",
             Self::CyberCyan => "Cyber Cyan",
             Self::EmeraldForest => "Emerald Forest",
@@ -3778,7 +3906,8 @@ impl ThemePreset {
 
     pub fn subtitle(self) -> &'static str {
         match self {
-            Self::ObsidianViolet => "Signature Horizon dark violet",
+            Self::Supernova => "Galaxy signature: deep space, cyan core, magenta plasma",
+            Self::ObsidianViolet => "Deep-violet dark theme",
             Self::CyberCyan => "Deep slate with electric cyan",
             Self::EmeraldForest => "Woodland moss with emerald mint",
             Self::CrimsonEmber => "Obsidian ruby with warm coral",
@@ -3792,6 +3921,9 @@ impl ThemePreset {
     /// Returns `(bg_rgb, surface_rgb, accent_rgb, grad_start_rgb, grad_mid_rgb, grad_end_rgb, is_light)`
     pub fn palette_rgb(self) -> (u32, u32, u32, u32, u32, u32, bool) {
         match self {
+            Self::Supernova => (
+                0x06050F, 0x0D0A1B, 0x7DE8FF, 0x0A0718, 0x150B2E, 0x04030B, false,
+            ),
             Self::ObsidianViolet | Self::Custom => (
                 0x13111C, 0x1D192B, 0x9A7BFF, 0x161129, 0x1E1638, 0x0E0C16, false,
             ),
@@ -3837,7 +3969,9 @@ impl ThemeAppearance {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum BackgroundMode {
+    /// Animated Galaxy supernova bloom (the default).
     #[default]
+    Supernova,
     Solid,
     Gradient,
     /// Animated pixel-art sunset landscape.
@@ -3851,9 +3985,10 @@ pub enum BackgroundMode {
 impl BackgroundMode {
     pub fn label(self) -> &'static str {
         match self {
+            Self::Supernova => "Supernova Bloom",
             Self::Solid => "Solid Color",
             Self::Gradient => "Multi-Stop Gradient",
-            Self::Horizon => "Horizon Sunset",
+            Self::Horizon => "Sunset Sky",
             Self::Nightly => "Nightly Sky",
             Self::Custom => "Custom GIF",
         }
@@ -3899,22 +4034,22 @@ impl GradientDirection {
 
 /// Curated palette swatches for quick one-tap selection in Launcher Settings -> Theme.
 pub const THEME_ACCENT_SWATCHES: [(u32, &str, &str); 8] = [
+    (0x7DE8FF, "#7DE8FF", "Supernova"),
+    (0xFF5CD6, "#FF5CD6", "Plasma"),
     (0x9A7BFF, "#9A7BFF", "Violet"),
     (0x38BDF8, "#38BDF8", "Cyan"),
     (0x34D399, "#34D399", "Emerald"),
     (0xF87171, "#F87171", "Crimson"),
     (0xFBBF24, "#FBBF24", "Amber"),
     (0xF472B6, "#F472B6", "Sakura"),
-    (0x60A5FA, "#60A5FA", "Cobalt"),
-    (0xA78BFA, "#A78BFA", "Iris"),
 ];
 
 pub const THEME_BG_SWATCHES_DARK: [(u32, &str, &str); 6] = [
+    (0x06050F, "#06050F", "Deep Space"),
     (0x13111C, "#13111C", "Obsidian"),
     (0x0C131F, "#0C131F", "Abyss Blue"),
     (0x0D1714, "#0D1714", "Deep Pine"),
     (0x191013, "#191013", "Dark Ruby"),
-    (0x141418, "#141418", "Carbon"),
     (0x0A0A0E, "#0A0A0E", "OLED Pitch"),
 ];
 
@@ -3947,17 +4082,17 @@ pub struct LauncherThemeConfig {
 impl Default for LauncherThemeConfig {
     fn default() -> Self {
         Self {
-            preset: ThemePreset::EmeraldForest,
+            preset: ThemePreset::Supernova,
             appearance: ThemeAppearance::Dark,
-            background_mode: BackgroundMode::Solid,
-            custom_bg_hex: "#0D1714".into(),
-            custom_surface_hex: "#152620".into(),
-            custom_accent_hex: "#34D399".into(),
+            background_mode: BackgroundMode::Supernova,
+            custom_bg_hex: "#06050F".into(),
+            custom_surface_hex: "#0D0A1B".into(),
+            custom_accent_hex: "#7DE8FF".into(),
             gradient_direction: GradientDirection::DiagonalDown,
-            gradient_start_hex: "#0F231C".into(),
-            gradient_mid_hex: "#163329".into(),
-            gradient_end_hex: "#0A120F".into(),
-            gradient_mid_pos: 0.50,
+            gradient_start_hex: "#0A0718".into(),
+            gradient_mid_hex: "#150B2E".into(),
+            gradient_end_hex: "#04030B".into(),
+            gradient_mid_pos: 0.46,
             use_three_stops: true,
         }
     }
@@ -4026,7 +4161,9 @@ pub fn lerp_color(c0: u32, c1: u32, t: f32) -> u32 {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ResolvedTheme {
     pub is_light: bool,
-    /// Animated "Horizon" sunset background is active.
+    /// Animated Galaxy supernova bloom background is active.
+    pub is_supernova: bool,
+    /// Animated sunset background is active.
     pub is_horizon: bool,
     /// Animated "Nightly" night-sky background is active.
     pub is_nightly: bool,
@@ -4235,6 +4372,7 @@ impl LauncherThemeConfig {
 
         ResolvedTheme {
             is_light,
+            is_supernova: self.background_mode == BackgroundMode::Supernova,
             is_horizon: self.background_mode == BackgroundMode::Horizon,
             is_nightly: self.background_mode == BackgroundMode::Nightly,
             is_custom: self.background_mode == BackgroundMode::Custom,

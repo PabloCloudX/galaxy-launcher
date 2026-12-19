@@ -33,6 +33,7 @@ pub mod editor;
 pub use custom::CustomButton;
 pub use editor::{Editor, EditorDragKind, PickerStep};
 pub mod layout;
+pub mod pojav;
 pub use layout::{
     Control, ControlStyle, JoystickMoveArea, JoystickStyle, Mode, Placement, PresetMeta, Settings,
 };
@@ -207,6 +208,8 @@ pub struct TouchControls {
     custom_swipe_btn: BTreeMap<u64, usize>,
     builtin_swipe_ctrl: BTreeMap<u64, Control>,
     latched_custom_buttons: BTreeSet<usize>,
+    /// Open PojavControl drawers, keyed by drawer group name.
+    pub open_drawers: BTreeSet<String>,
     latched_controls: u16,
     custom_events: Vec<(String, bool)>,
     pending: PadState,
@@ -214,6 +217,11 @@ pub struct TouchControls {
     tap_aim: Option<[f32; 2]>,
     pending_tap: Option<bool>,
     aspect: f32,
+    /// Pojav SPECIALBTN_TOGGLECTRL: when true all touch controls are hidden except
+    /// the toggle-controls and virtual-mouse buttons (and the editor always shows them).
+    pub controls_hidden: bool,
+    /// Pojav SPECIALBTN_KEYBOARD: set by tapping the keyboard action button.
+    pub keyboard_requested: bool,
     pub chat_requested: bool,
     pub settings_requested: bool,
     pub debug_requested: bool,
@@ -256,6 +264,7 @@ impl Default for TouchControls {
             custom_swipe_btn: BTreeMap::new(),
             builtin_swipe_ctrl: BTreeMap::new(),
             latched_custom_buttons: BTreeSet::new(),
+            open_drawers: BTreeSet::new(),
             latched_controls: 0,
             custom_events: Vec::new(),
             pending: PadState::default(),
@@ -263,6 +272,8 @@ impl Default for TouchControls {
             tap_aim: None,
             pending_tap: None,
             aspect: 0.0,
+            controls_hidden: false,
+            keyboard_requested: false,
             chat_requested: false,
             settings_requested: false,
             debug_requested: false,
@@ -369,13 +380,17 @@ impl TouchControls {
     }
     pub fn auxiliary_at(&self, point: [f32; 2]) -> bool {
         self.custom_at(point).is_some()
-            || Control::ALL.into_iter().any(|c| {
-                Self::auxiliary_control(c)
-                    && self.visible(c)
-                    && layout::contains(self.placement(c).rect(self.aspect()), point)
-            })
+            || ((!self.controls_hidden || self.editor.is_some())
+                && Control::ALL.into_iter().any(|c| {
+                    Self::auxiliary_control(c)
+                        && self.visible(c)
+                        && layout::contains(self.placement(c).rect(self.aspect()), point)
+                }))
     }
     pub fn control_at(&self, point: [f32; 2]) -> Option<Control> {
+        if self.controls_hidden && self.editor.is_none() {
+            return None;
+        }
         Control::ALL.into_iter().rev().find(|c| {
             let vis = if self.editor.is_some() || self.inventory_mode {
                 self.visible(*c)
@@ -462,6 +477,9 @@ impl TouchControls {
     }
 
     pub fn visible_for_state(&self, c: Control, in_menu: bool) -> bool {
+        if self.controls_hidden && self.editor.is_none() {
+            return false;
+        }
         if !self.visible(c) {
             return false;
         }
@@ -601,6 +619,9 @@ impl TouchControls {
             self.hud_opacity_scale.clamp(0.0, 1.0)
         };
         for control in Control::ALL {
+            if self.controls_hidden && !in_editor {
+                continue;
+            }
             if !self.visible(control) {
                 continue;
             }
@@ -857,7 +878,9 @@ impl TouchControls {
         self.draw_custom(b, a);
         if self.editor.is_some() {
             self.draw_editor(b, a);
-        } else if let Some(point) = self.pointer() {
+        } else if !self.controls_hidden
+            && let Some(point) = self.pointer()
+        {
             let center = [point[0] * w, point[1] * h];
             let radius = self.settings.circle_size / 2.0;
             ring(b, a, center, radius + 0.7, rgba(0, 0, 0, 110));
@@ -1221,6 +1244,7 @@ impl TouchControls {
     pub fn clear(&mut self) {
         self.inventory_shift = false;
         self.clear_custom();
+        self.open_drawers.clear();
         self.fingers.clear();
         self.passthrough_fingers.clear();
         self.builtin_swipe_ctrl.clear();
@@ -1234,10 +1258,19 @@ impl TouchControls {
         self.last_marker = None;
         self.holding_use = false;
         self.holding = false;
+        self.keyboard_requested = false;
         self.chat_requested = false;
         self.settings_requested = false;
         self.debug_requested = false;
         self.perspective_requested = false;
+    }
+    /// Takes a pending Pojav SPECIALBTN_KEYBOARD tap (opens the on-screen keyboard).
+    pub fn take_keyboard_request(&mut self) -> bool {
+        std::mem::take(&mut self.keyboard_requested)
+    }
+    /// Restores touch control visibility after Pojav SPECIALBTN_TOGGLECTRL hid them.
+    pub fn reset_controls_hidden(&mut self) {
+        self.controls_hidden = false;
     }
     /// A short world tap never holds a mouse button into the next tick.
     /// Its item-use intent is resolved against the current entity target.

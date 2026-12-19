@@ -105,7 +105,7 @@ def export(root, output):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--output', type=Path, default=ROOT / '.local/android/public/horizon-android-source-0.5.0.zip')
+    parser.add_argument('--output', type=Path, default=ROOT / '.local/android/public/galaxy-launcher-source-0.5.0.zip')
     args = parser.parse_args()
     print(json.dumps(export(ROOT, args.output.resolve()), indent=2))
 

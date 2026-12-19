@@ -390,6 +390,7 @@ pub(super) enum Action {
     ChooseControlProfile(u32),
     SaveControlProfileAsNew,
     ExportControlProfile,
+    ExportPojavControlProfile,
     ImportControlProfile,
     MouseSensDelta(f32),
     TouchSensDelta(f32),
@@ -1108,7 +1109,7 @@ fn draw_my3_progress_view(
         }
     }
 
-    // 5. Bottom-Right Obsidian Action Buttons (>=44dp Pause/Resume & Cancel)
+    // 5. Bottom-Right Action Buttons (>=44dp Pause/Resume & Cancel)
     let btn_y = (card_y + card_h - 54.0).max(step_y + 40.0);
     let btn_h = 44.0;
     let cancel_w = 106.0;
@@ -1257,7 +1258,7 @@ impl Launcher {
         self.list_targets.clear();
         self.list_view = None;
 
-        // Fullscreen MCPE + GoyControl Editor with Draggable Floating Menu Pod
+        // Fullscreen MCPE + Galaxy Touch Editor with Draggable Floating Menu Pod
         if let Some(tc) = &mut self.control_editor {
             let game_home = self.catalog.config.game_home(&self.home);
             let prev_cwd = std::env::current_dir().ok();
@@ -1331,8 +1332,8 @@ impl Launcher {
         self.targets.push((eq_btn_rect, Action::OpenControlEditor));
 
         let brand_w = (eq_btn_rect[0] - 66.0).max(70.0);
-        ui.text(Face::SemiBold, 16.0, 54.0, 10.0, my3_text(), "Horizon");
-        let version_line = format!("Android {}", crate::backend::VERSION);
+        ui.text(Face::SemiBold, 16.0, 54.0, 10.0, my3_text(), "Galaxy");
+        let version_line = format!("Supernova • {}", crate::backend::VERSION);
         let fitted_version = ui.fit_text(Face::Regular, 11.0, &version_line, brand_w);
         ui.text(
             Face::Regular,
@@ -1377,7 +1378,7 @@ impl Launcher {
         self.targets
             .push(([pill_x, pill_y, pill_w, pill_h], Action::Account));
 
-        // ---- Left Obsidian Minecraft NavigationRail + Active Emerald Indicator ----
+        // ---- Left Navigation Rail + Active Accent Indicator ----
         let sidebar_w = if w < 440.0 {
             112.0
         } else if w < 560.0 {
@@ -1624,80 +1625,15 @@ impl Launcher {
                 let narrow_play = content_w < 360.0;
                 let v_gap = if short_h { 8.0 } else { 10.0 };
                 let total_avail_h = (h - card_y - bottom_reserve).clamp(220.0, 560.0);
-                let notice_h = if narrow_play {
-                    88.0
-                } else if compact {
-                    52.0
-                } else {
-                    50.0
-                };
                 let hero_h = if narrow_play {
-                    152.0
+                    160.0
                 } else {
-                    ((total_avail_h - notice_h - v_gap) * 0.44).clamp(96.0, 140.0)
+                    ((total_avail_h - v_gap) * 0.48).clamp(120.0, 168.0)
                 };
-                let notice_y = card_y + hero_h + v_gap;
-                let bento_y = notice_y + notice_h + v_gap;
-                let bento_h = (total_avail_h - hero_h - notice_h - v_gap * 2.0).max(94.0);
+                let bento_y = card_y + hero_h + v_gap;
+                let bento_h = (total_avail_h - hero_h - v_gap).max(94.0);
 
-                // Mandatory Archive & Migration Notice: Horizon Android -> Diamond Launcher + Discord CTA
-                ui.rounded(content_x, notice_y, content_w, notice_h, 8.0, mc_diamond_soft());
-                ui.stroke_rounded(content_x, notice_y, content_w, notice_h, 8.0, 2.0, mc_diamond_accent());
-                let (disc_r, text_w) = if narrow_play {
-                    (
-                        [content_x + 12.0, notice_y + 42.0, (content_w - 24.0).max(96.0), 38.0],
-                        (content_w - 24.0).max(80.0),
-                    )
-                } else {
-                    let disc_w = (content_w * 0.30).clamp(112.0, 140.0);
-                    (
-                        [
-                            content_x + content_w - disc_w - 8.0,
-                            notice_y + 5.0,
-                            disc_w,
-                            notice_h - 10.0,
-                        ],
-                        (content_w - disc_w - 28.0).max(80.0),
-                    )
-                };
-                ui.text_clipped(
-                    Face::SemiBold,
-                    if compact { 11.2 } else { 12.2 },
-                    content_x + 12.0,
-                    notice_y + 6.0,
-                    text_w,
-                    mc_diamond_accent(),
-                    "ARCHIVING SOON • MOVING TO DIAMOND LAUNCHER",
-                );
-                ui.text_clipped(
-                    Face::Regular,
-                    if compact { 10.8 } else { 11.4 },
-                    content_x + 12.0,
-                    notice_y + 23.0,
-                    text_w,
-                    my3_text(),
-                    "Horizon Android will soon be archived and replaced by Diamond Launcher.",
-                );
-                ui.rounded(disc_r[0], disc_r[1], disc_r[2], disc_r[3], 6.0, my3_accent());
-                ui.stroke_rounded(
-                    disc_r[0],
-                    disc_r[1],
-                    disc_r[2],
-                    disc_r[3],
-                    6.0,
-                    2.0,
-                    color::with_alpha(my3_text(), 0.25),
-                );
-                ui.centered_fit(
-                    Face::SemiBold,
-                    12.0,
-                    disc_r,
-                    my3_on_accent(),
-                    "Join Discord",
-                );
-                self.targets.push((disc_r, Action::Discord));
-
-                // 1. Obsidian Minecraft Hero Banner Card with crisp 2px pixel frame & Split Button CTA
+                // 1. Hero Banner Card with 2px frame & Split Button CTA
                 ui.m3_tonal_card(content_x, card_y, content_w, hero_h, 18.0, true);
                 ui.stroke_rounded(content_x, card_y, content_w, hero_h, 18.0, 2.0, my3_border());
                 ui.rounded(
@@ -1839,9 +1775,16 @@ impl Launcher {
                 } else {
                     "FPS: 120 Hz Balanced".to_owned()
                 };
+                let ctrl_label = if touch_cfg.control_style
+                    == horizon_client::touch::ControlStyle::GoyControl
+                {
+                    "Galaxy Touch"
+                } else {
+                    touch_cfg.control_style.label()
+                };
                 let ctrl_tag = format!(
                     "Controls: {} ({})",
-                    touch_cfg.control_style.label(),
+                    ctrl_label,
                     touch_cfg.preset_name
                 );
                 let mut chip_x = content_x + 16.0;
@@ -1871,8 +1814,8 @@ impl Launcher {
                     chip_x += cw_chip + 8.0;
                 }
 
-                // 2. Jetpack Compose Material You 2-Column Bento Grid:
-                //    Left Bento Card: What's New in 26.3 + integrated Discord & GitHub tonal pills
+                // 2. Material You 2-Column Bento Grid:
+                //    Left Bento Card: What's New in 26.3 + Theme & Installed actions
                 //    Right Bento Card: Mod Loader & Compiler Engine live status + quick actions
                 let bento_gap = 10.0;
                 let has_two_cols = content_w >= 460.0;
@@ -1891,16 +1834,16 @@ impl Launcher {
                 ui.stroke_rounded(content_x, bento_y, left_w, bento_h, 10.0, 2.0, my3_border());
                 let ver_header = if let Some(ref info) = self.catalog.update_info {
                     format!(
-                        "CHANGELOG — MINECRAFT 26.3 • HORIZON ANDROID v{} (DOWNLOADED)",
+                        "CHANGELOG — MINECRAFT 26.3 • GALAXY LAUNCHER v{}",
                         info.version
                     )
                 } else if installed {
                     format!(
-                        "CHANGELOG — MINECRAFT 26.3 • HORIZON ANDROID v{} (DOWNLOADED)",
+                        "CHANGELOG — MINECRAFT 26.3 • GALAXY LAUNCHER v{}",
                         crate::updater::CURRENT_VERSION
                     )
                 } else {
-                    "RELEASE HIGHLIGHTS — MINECRAFT 26.3 • HORIZON ANDROID".to_owned()
+                    "RELEASE HIGHLIGHTS — MINECRAFT 26.3 • GALAXY LAUNCHER".to_owned()
                 };
                 let fit_vh = ui.fit_text(Face::SemiBold, 10.8, &ver_header, left_w - 28.0);
                 ui.text(
@@ -1930,15 +1873,15 @@ impl Launcher {
                         .collect()
                 } else if installed {
                     vec![
-                        "• Uncapped Max FPS (260 FPS) with Vulkan non-blocking swapchain & 120Hz+ display".into(),
-                        "• Native horizon-port-pack compiler (.jar -> .hmod) & Modrinth auto-port".into(),
-                        "• Crisp Minecraft pixel typography, obsidian & emerald UI & GoyControl snap-grid".into(),
+                        "• Supernova theme: deep-space palette, cyan core and plasma magenta accents".into(),
+                        "• Vulkan rendering with OpenGL ES fallback and GPU frame pacing".into(),
+                        "• Module compiler turns .jar and .mrpack files into .hmod modules".into(),
                     ]
                 } else {
                     vec![
-                        "• Downloads official Minecraft 26.3 assets directly from Mojang with 6-step verification".into(),
-                        "• Hardware Vulkan GPU batching, Vulkan compatibility & experimental OpenGL ES rendering".into(),
-                        "• Full MCPE & GoyControl touch studio with file manager import/export & Microsoft sign-in".into(),
+                        "• Downloads official Minecraft 26.3 assets with six-step setup and verification".into(),
+                        "• Vulkan rendering with OpenGL ES fallback and GPU frame pacing".into(),
+                        "• Touch layout studio for MCPE and Galaxy Touch controls, import and export".into(),
                     ]
                 };
                 let max_lines = ((bento_h - 64.0) / 18.0).floor().clamp(1.0, 3.0) as usize;
@@ -1955,22 +1898,22 @@ impl Launcher {
                     );
                 }
 
-                // Single integrated Community Tonal Pill Row inside Left Bento Card (no duplicate Discord!)
+                // Quick actions in the left bento card
                 let comm_y = bento_y + bento_h - 42.0;
                 button(
                     &mut ui,
                     &mut self.targets,
                     [content_x + 14.0, comm_y, 98.0, 34.0],
-                    "Discord",
-                    Action::Discord,
+                    "Theme",
+                    Action::SettingsCat(SettingsCategory::Theme),
                     false,
                 );
                 button(
                     &mut ui,
                     &mut self.targets,
                     [content_x + 118.0, comm_y, 98.0, 34.0],
-                    "GitHub",
-                    Action::Repository,
+                    "Installed",
+                    Action::Page(Page::Installed),
                     false,
                 );
 
@@ -1984,14 +1927,14 @@ impl Launcher {
                     let rt_hdr = ui.fit_text(
                         Face::SemiBold,
                         12.5,
-                        "Horizon Mod Engine",
+                        "Galaxy Mod Engine",
                         right_w - 54.0,
                     );
                     ui.text(Face::SemiBold, 12.5, rx + 48.0, bento_y + 10.0, my3_text(), &rt_hdr);
                     let rt_sub = ui.fit_text(
                         Face::Regular,
                         10.5,
-                        "Official Horizon Mods • In-Process Engine",
+                        "Built-in modules • Native compiler",
                         right_w - 54.0,
                     );
                     ui.text(Face::Regular, 10.5, rx + 48.0, bento_y + 25.0, my3_accent(), &rt_sub);
@@ -2341,7 +2284,7 @@ impl Launcher {
                     content_x + 64.0,
                     y + 50.0,
                     my3_accent(),
-                    "Horizon Built-in • Tap for details & versions",
+                    "Galaxy Built-in • Tap for details & versions",
                 );
                 if let Some(c) = ui.clip_rect(card_rect) {
                     self.targets.push((c, Action::OpenBundledProject(id)));
@@ -2557,40 +2500,15 @@ impl Launcher {
         let in_progress_dialog = (page == Page::Play && self.worker.is_some())
             || (self.catalog.downloading.is_some() && self.catalog.busy());
         if !in_progress_dialog {
-            let show_corner_links = page == Page::Settings
-                && self.catalog.settings_category == SettingsCategory::Overview;
             let status = self.error.as_deref().unwrap_or(&self.catalog.status);
             if !status.is_empty() && !page.is_catalog() {
-                let max_snack_w = if show_corner_links {
-                    (content_w - 224.0).max(120.0)
-                } else {
-                    content_w.max(160.0)
-                };
                 ui.m3_snackbar_toast(
                     content_x,
                     h - 38.0,
-                    max_snack_w,
+                    content_w.max(160.0),
                     status,
                     self.error.is_some(),
                     self.anim.toast_anim,
-                );
-            }
-            if show_corner_links {
-                button(
-                    &mut ui,
-                    &mut self.targets,
-                    [w - 118.0, h - 38.0, 92.0, 28.0],
-                    "GitHub",
-                    Action::Repository,
-                    false,
-                );
-                button(
-                    &mut ui,
-                    &mut self.targets,
-                    [w - 222.0, h - 38.0, 96.0, 28.0],
-                    "Discord",
-                    Action::Discord,
-                    false,
                 );
             }
         }
@@ -2731,7 +2649,7 @@ impl Launcher {
                 x + 22.0,
                 y + 24.0,
                 my3_text(),
-                "Exit Horizon Android?",
+                "Exit Galaxy Launcher?",
             );
             let bw = (width - 52.0) * 0.5;
             button(
@@ -2872,7 +2790,7 @@ impl Launcher {
     /// View 1: `InstalledSubTab::Library` (Search, Category Filter Pills, Sort, Rich M3 Cards)
     /// View 2: `InstalledSubTab::FileManager` (Real filesystem manager with Back/Forward history,
     /// Breadcrumbs, Multi-select, Copy/Cut/Paste, Import, Export, Rename, New Folder, Delete, Details)
-    /// Material 3 Expressive `horizon-port-pack` Native Porting & Compiler Workbench (`Page::Compiler`).
+    /// Material 3 Expressive Native Porting & Module Compiler Workbench (`Page::Compiler`).
     fn draw_compiler_page(
         &mut self,
         ui: &mut Ui,
@@ -2895,7 +2813,7 @@ impl Launcher {
             if compact {
                 "Port Pack Compiler"
             } else {
-                "horizon-port-pack & Native Compiler"
+                "Galaxy Module Compiler"
             },
         );
 
@@ -2962,7 +2880,7 @@ impl Launcher {
             false,
         );
 
-        // Row 2: Live `horizon-port-pack` Diagnostic & Coverage Card
+        // Row 2: Live module compiler diagnostic & coverage card
         let diag_y = 138.0 + slide_y;
         let diag_h = 104.0;
         ui.rounded(content_x, diag_y, content_w, diag_h, 8.0, my3_surface());
@@ -3033,7 +2951,7 @@ impl Launcher {
                 content_x + 62.0,
                 diag_y + 10.0,
                 my3_text(),
-                "Native horizon-port-pack Pipeline (In-Process Android)",
+                "Galaxy Module Pipeline (On-device)",
             );
             let sub = "Carries over 1.21+ blocks, items, fluids, 26.3 recipes, loot tables & worldgen + synthesizes Hook API 415.";
             let fit_sub = ui.fit_text(Face::Regular, 11.5, sub, content_w - 76.0);
@@ -4315,7 +4233,7 @@ impl Launcher {
         ui.rounded(mx, my, mw, mh, 10.0, my3_surface());
         ui.stroke_rounded(mx, my, mw, mh, 10.0, 2.0, my3_accent());
 
-        // Header with Obsidian & Emerald/Diamond Icon Badge
+        // Header with icon badge
         let head_y = my + 18.0;
         let icon_box_r = [mx + 20.0, head_y, 46.0, 46.0];
         ui.rounded(
@@ -4350,7 +4268,7 @@ impl Launcher {
             title_x,
             head_y + 1.0,
             my3_text(),
-            "Horizon Android Update",
+            "Galaxy Launcher Update",
         );
         let badge_text = format!("v{}  →  v{}", crate::updater::CURRENT_VERSION, info.version);
         let badge_w = ui.measure(Face::SemiBold, 11.8, &badge_text) + 18.0;
@@ -4424,7 +4342,7 @@ impl Launcher {
         }
         ui.set_clip(None);
 
-        // Progress or Status Bar when downloading / installing (emerald/diamond 2px framed bar)
+        // Progress or Status Bar when downloading / installing (2px framed bar)
         let status_y = my + mh - 80.0;
         match &status {
             crate::updater::UpdateStatus::Downloading {
@@ -5610,18 +5528,18 @@ impl Launcher {
                 let theme_cfg = self.catalog.config.theme.clone();
                 let resolved = theme_cfg.resolve();
                 let total_h = if theme_cfg.background_mode == BackgroundMode::Gradient {
-                    740.0
+                    802.0
                 } else {
-                    630.0
+                    692.0
                 };
                 let extra_ime = if ime_top_dp.is_some() { 200.0 } else { 0.0 };
                 let max_scroll = (total_h + extra_ime - (list_bottom - list_top)).max(0.0);
                 if let Some(ime_y) = ime_top_dp {
                     let target_row_y = match self.catalog.editing {
-                        Some("theme_accent") => Some(list_top + 370.0),
-                        Some("theme_bg" | "theme_surface") => Some(list_top + 454.0),
+                        Some("theme_accent") => Some(list_top + 432.0),
+                        Some("theme_bg" | "theme_surface") => Some(list_top + 516.0),
                         Some("theme_grad_start" | "theme_grad_mid" | "theme_grad_end") => {
-                            Some(list_top + 582.0)
+                            Some(list_top + 644.0)
                         }
                         _ => None,
                     };
@@ -5736,7 +5654,7 @@ impl Launcher {
                 }
                 cy += prev_h + 14.0;
 
-                // 2. Appearance Mode (Dark vs Light) & Background Mode (Solid, Gradient, Horizon, Nightly, Custom GIF)
+                // 2. Appearance Mode (Dark vs Light) & Background Mode (Solid, Gradient, Supernova, Sunset, Nightly, Custom)
                 if cy + 44.0 >= list_top && cy <= list_bottom {
                     let half = (content_w - 10.0) * 0.5;
                     let quarter = (half - 6.0) * 0.5;
@@ -5762,30 +5680,35 @@ impl Launcher {
                 }
                 cy += 50.0;
                 if cy + 44.0 >= list_top && cy <= list_bottom {
-                    let fifth = (content_w - 24.0) / 5.0;
+                    let sixth = (content_w - 30.0) / 6.0;
                     for (i, (lbl, bmode, active)) in [
                         (
-                            "Solid BG",
+                            "Solid",
                             BackgroundMode::Solid,
                             theme_cfg.background_mode == BackgroundMode::Solid,
                         ),
                         (
-                            "Gradient BG",
+                            "Gradient",
                             BackgroundMode::Gradient,
                             theme_cfg.background_mode == BackgroundMode::Gradient,
                         ),
                         (
-                            "Horizon BG",
+                            "Supernova",
+                            BackgroundMode::Supernova,
+                            theme_cfg.background_mode == BackgroundMode::Supernova,
+                        ),
+                        (
+                            "Sunset",
                             BackgroundMode::Horizon,
                             theme_cfg.background_mode == BackgroundMode::Horizon,
                         ),
                         (
-                            "Nightly BG",
+                            "Nightly",
                             BackgroundMode::Nightly,
                             theme_cfg.background_mode == BackgroundMode::Nightly,
                         ),
                         (
-                            "Custom GIF",
+                            "Custom",
                             BackgroundMode::Custom,
                             theme_cfg.background_mode == BackgroundMode::Custom,
                         ),
@@ -5793,7 +5716,7 @@ impl Launcher {
                     .into_iter()
                     .enumerate()
                     {
-                        let r = [content_x + i as f32 * (fifth + 6.0), cy, fifth, 38.0];
+                        let r = [content_x + i as f32 * (sixth + 6.0), cy, sixth, 38.0];
                         button(
                             ui,
                             &mut self.targets,
@@ -5808,7 +5731,7 @@ impl Launcher {
                 }
                 cy += 50.0;
 
-                // 3. Preset Themes Grid (8 Presets: 2 rows x 4 columns on wide, or 4 rows x 2 columns on compact)
+                // 3. Preset Themes Grid (9 Presets: 3 rows x 4 columns on wide, or 5 rows x 2 columns on compact)
                 ui.text(
                     Face::SemiBold,
                     12.5,
@@ -6150,7 +6073,7 @@ impl Launcher {
             }
             SettingsCategory::Controls => {
                 let studio_offset = 196.0;
-                let count = 26;
+                let count = 27;
                 let max_scroll =
                     (studio_offset + count as f32 * step_y - (list_bottom - list_top)).max(0.0);
                 self.catalog.scroll = self.catalog.scroll.clamp(0.0, max_scroll);
@@ -6159,7 +6082,7 @@ impl Launcher {
                 let style = touch_cfg.control_style;
                 let is_mcpe = style == horizon_client::touch::ControlStyle::Mcpe;
                 let is_goy = style == horizon_client::touch::ControlStyle::GoyControl;
-                let sys_name = style.label();
+                let sys_name = if is_goy { "Galaxy Touch" } else { style.label() };
                 let sys_presets = horizon_client::touch::Settings::list_presets(&game_home, style);
                 let preset_label = format!(
                     "{} ({} presets) v",
@@ -6183,7 +6106,7 @@ impl Launcher {
                         "Customize MCPE controls with exact Minecraft sprites, size, opacity & alignment"
                     }
                     horizon_client::touch::ControlStyle::GoyControl => {
-                        "Customize GoyControl buttons, custom keys, toggle, swipe & pass-through"
+                        "Customize Galaxy Touch buttons, custom keys, toggle, swipe & pass-through"
                     }
                 };
                 let preset_row_title = format!("{} Preset Selector", sys_name);
@@ -6235,10 +6158,10 @@ impl Launcher {
                 let invert_y_active = opts.invert_y || touch_cfg.invert_y;
                 let sprint_latch_active = opts.toggle_sprint || touch_cfg.sprint_toggle;
 
-                let rows: [(&str, &str, SettingControl<'_>); 26] = [
+                let rows: [(&str, &str, SettingControl<'_>); 27] = [
                     (
                         "LAYOUT STUDIO, IMPORT & EXPORT PRESETS",
-                        "Material 3 HUD editor, automatic MCPE/GoyControl file importer & location picker export",
+                        "Material 3 HUD editor, automatic MCPE/Galaxy Touch/PojavControl file importer & location picker export",
                         SettingControl::SectionHeader(sys_name, Icon::MenuEquals),
                     ),
                     (
@@ -6257,13 +6180,22 @@ impl Launcher {
                     ),
                     (
                         "Import Controls from File Manager",
-                        "Pick a control .json file; auto-detects MCPE or GoyControl and saves to its folder",
+                        "Pick a control .json file; auto-detects MCPE, Galaxy Touch or PojavControl and saves to its folder",
                         SettingControl::Button("Import Controls", Action::ImportControlProfile, true),
                     ),
                     (
                         "Export Active Control Preset",
                         "Open system File Manager to choose where to save your exported control .json",
                         SettingControl::Button("Export Controls", Action::ExportControlProfile, false),
+                    ),
+                    (
+                        "Export as PojavControl",
+                        "Save the active layout as PojavControl v8 JSON for PojavLauncher, Mojo or Zalith",
+                        SettingControl::Button(
+                            "Export Pojav",
+                            Action::ExportPojavControlProfile,
+                            false,
+                        ),
                     ),
                     (
                         &copy_title,
@@ -6394,7 +6326,7 @@ impl Launcher {
                     ),
                     (
                         "Authoritative Virtual Mouse",
-                        "Enable virtual mouse pointer in menus and on-demand in GoyControl",
+                        "Enable virtual mouse pointer in menus and on-demand in Galaxy Touch",
                         SettingControl::Toggle(
                             touch_cfg.virtual_mouse_enabled,
                             Action::ToggleVirtualMouseEnabled,
@@ -6447,7 +6379,7 @@ impl Launcher {
                             Action::SelectControlMode(horizon_client::touch::ControlStyle::Mcpe),
                         ),
                         (
-                            "GoyControl",
+                            "Galaxy Touch",
                             "Custom multi-bind HUD, macros & pass-through",
                             "PRO OVERLAY",
                             is_goy,
@@ -6842,7 +6774,7 @@ impl Launcher {
                 let saved_count = self.login.saved_accounts.len();
                 let mut cur_y = list_top;
 
-                // 1. Active Account Obsidian Status Banner
+                // 1. Active Account Status Banner
                 let banner_h = 74.0;
                 ui.rounded(content_x, cur_y, content_w, banner_h, 8.0, my3_surface());
                 ui.stroke_rounded(
@@ -6933,7 +6865,7 @@ impl Launcher {
                     cur_y += err_h + 10.0;
                 }
 
-                // 3. Provider Cards: Microsoft / Ely.by / Offline (2px obsidian frames, >=44dp buttons)
+                // 3. Provider Cards: Microsoft / Ely.by / Offline (>=44dp buttons)
                 let providers: [(&str, &str, &str, Action, bool); 3] = [
                     (
                         "Microsoft / Xbox Live",
@@ -7102,7 +7034,7 @@ impl Launcher {
                         slug: (*id).to_owned(),
                         title: (*title).to_owned(),
                         summary: (*desc).to_owned(),
-                        author: "Horizon Built-in".into(),
+                        author: "Galaxy Built-in".into(),
                         downloads: 0,
                         icon: None,
                         page: String::new(),
@@ -7504,6 +7436,45 @@ impl Launcher {
                     Err(e) => self.catalog.status = e.to_string(),
                 }
             }
+            Some(Action::ExportPojavControlProfile) => {
+                let game_home = self.catalog.config.game_home(&self.home);
+                let touch = horizon_client::touch::Settings::load_from(
+                    &game_home.join("horizon-touch.json"),
+                );
+                let clean = horizon_client::touch::Settings::sanitize_profile_name(&touch.preset_id);
+                let suggested_name = format!("pojav-controls-{clean}.json");
+                let options = crate::documents::pojav_layout_options();
+                match touch.export_pojav_layout_with_options(&options) {
+                    Ok(layout) => match serde_json::to_vec_pretty(&layout) {
+                        Ok(bytes) => match crate::documents::begin_control_export(
+                            game_home.clone(),
+                            suggested_name.clone(),
+                            bytes,
+                        ) {
+                            Ok(()) => {
+                                self.catalog.status = format!(
+                                    "Select where to save '{}' as PojavControl v8 JSON.",
+                                    suggested_name
+                                );
+                            }
+                            Err(err) => {
+                                self.catalog.status = format!(
+                                    "Could not export PojavControl file '{}': {err}",
+                                    suggested_name
+                                );
+                            }
+                        },
+                        Err(err) => {
+                            self.catalog.status =
+                                format!("Could not encode PojavControl JSON: {err}");
+                        }
+                    },
+                    Err(err) => {
+                        self.catalog.status =
+                            format!("Could not build PojavControl layout: {err}");
+                    }
+                }
+            }
             Some(Action::ImportControlProfile) => {
                 let game_home = self.catalog.config.game_home(&self.home);
                 horizon_client::touch::Settings::ensure_system_storage(
@@ -7517,7 +7488,7 @@ impl Launcher {
                 match crate::documents::begin_control_import(game_home) {
                     Ok(()) => {
                         self.catalog.status =
-                            "Pick a control .json file — Horizon will auto-detect MCPE or GoyControl and save it in the right folder."
+                            "Pick a control .json file — Galaxy Launcher will auto-detect MCPE, Galaxy Touch or PojavControl and save it in the right folder."
                                 .into();
                     }
                     Err(err) => {
@@ -7635,13 +7606,13 @@ impl Launcher {
             Some(Action::GameFiles) => {
                 self.catalog.status = if crate::platform::open_documents(crate::document_store::ROOT) {
                     "Game files opened. Worlds, mods, packs, shaders and reports are available here."
-                } else { "Open system Files > Horizon Android." }.into();
+                } else { "Open system Files > Galaxy Launcher." }.into();
             }
             Some(Action::WorldFiles) => {
                 let id = crate::document_store::folder_id(self.catalog.config.profile, "worlds");
                 self.catalog.status = if crate::platform::open_documents(&id) {
                     "Copy a complete world folder to back up or import. Finish copying before Play; never replace an existing world silently."
-                } else { "Open system Files > Horizon Android > Worlds. Copy complete world folders while the game is closed." }.into();
+                } else { "Open system Files > Galaxy Launcher > Worlds. Copy complete world folders while the game is closed." }.into();
             }
             Some(Action::WorkerLimit) => self.open_chooser(chooser::Kind::WorkerLimit),
             Some(Action::ChooseWorkerLimit(limit)) => {
@@ -7740,13 +7711,7 @@ impl Launcher {
                 .into();
             }
             Some(Action::Discord) => {
-                self.catalog.status = if crate::platform::open_url("https://discord.gg/CjyWBu2mC7")
-                {
-                    "Discord opened in browser."
-                } else {
-                    "No browser available to open Discord."
-                }
-                .into();
+                self.catalog.status = "Community link is not configured yet.".into();
             }
             Some(Action::Account) => {
                 self.catalog.editing = None;
@@ -8100,7 +8065,7 @@ impl Launcher {
                 self.catalog.status = if crate::platform::open_documents("reports") {
                     "Opened Reports folder in system Files.".into()
                 } else {
-                    "Reports are saved under Horizon Android > Reports.".into()
+                    "Reports are saved under Galaxy Launcher > Reports.".into()
                 };
             }
             Some(Action::ToggleLauncherAnimations) => {
@@ -8178,7 +8143,7 @@ impl Launcher {
                     && appearance == horizon_client::ui_theme::ThemeAppearance::Dark
                 {
                     self.catalog.config.theme.preset =
-                        horizon_client::ui_theme::ThemePreset::EmeraldForest;
+                        horizon_client::ui_theme::ThemePreset::Supernova;
                 }
                 horizon_client::ui_theme::set_active_theme(self.catalog.config.theme.resolve());
                 self.anim.trigger_theme_pulse();
@@ -8293,7 +8258,7 @@ impl Launcher {
                 horizon_client::ui_theme::set_active_theme(self.catalog.config.theme.resolve());
                 self.anim.trigger_theme_pulse();
                 self.catalog.config.save(&self.home)?;
-                self.catalog.status = "Theme reset to Horizon default (Obsidian Violet).".into();
+                self.catalog.status = "Theme reset to Supernova default.".into();
             }
             Some(Action::SkipIntro) => {
                 self.anim.intro_done = true;
@@ -8796,7 +8761,7 @@ impl Launcher {
         }
         self.cursor = (t.location.x, t.location.y);
 
-        // Route all touches in the MCPE + GoyControl Editor through touch_hud_editor
+        // Route all touches in the MCPE + Galaxy Touch Editor through touch_hud_editor
         // and persist changes directly to the active profile's game_home.
         if self.control_editor.is_some() {
             let (rw, rh) = self.renderer.as_ref().map_or((1920, 1080), |r| {

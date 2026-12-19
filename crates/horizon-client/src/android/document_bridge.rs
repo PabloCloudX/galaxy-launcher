@@ -380,7 +380,7 @@ pub fn copy_tree(
         }
     }
 
-    // If pure-JNI scan found 0 files, fall back to HorizonActivity.copyFolderTree
+    // If pure-JNI scan found 0 files, fall back to GalaxyActivity.copyFolderTree
     if pending_files.is_empty() {
         let _ = std::fs::remove_dir_all(&dest_folder);
         let java_attempt: Result<Option<String>, jni::errors::Error> =

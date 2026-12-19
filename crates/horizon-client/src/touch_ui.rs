@@ -1156,6 +1156,8 @@ const MOUSE_AND_ACTION_ITEMS: &[(&str, &str)] = &[
     ("Action: Debug Info (F3)", "action:key.debug.overlay"),
     ("Action: Perspective (F5)", "action:key.togglePerspective"),
     ("Action: Advancements (L)", "action:key.advancements"),
+    ("Action: Keyboard", "action:pojav.keyboard"),
+    ("Action: Toggle Controls", "action:pojav.toggle_controls"),
 ];
 
 fn draw_input_picker_modal(
@@ -1201,7 +1203,7 @@ fn draw_input_picker_modal(
             } else if mcpe_exclusive {
                 "Exclusive binding: Keyboard OR Mouse (selecting one clears the other)."
             } else {
-                "Each GoyControl button supports up to 4 simultaneous Event Slots (#1–#4)."
+                "Each Galaxy Touch button supports up to 4 simultaneous Event Slots (#1–#4)."
             };
             ui.text_clipped(
                 Face::SemiBold,
@@ -1455,14 +1457,20 @@ pub fn draw_goy_hud(
     if tc.editor.is_some() || tc.hud_opacity_scale <= 0.001 {
         return;
     }
+    let controls_shown = !tc.controls_hidden;
     let is_goy_system = tc.settings.control_style == ControlStyle::GoyControl;
-    let has_goy_move = is_goy_system || tc.placement(Control::Move).use_goy_style;
-    let has_goy_builtin = Control::ALL
-        .into_iter()
-        .any(|c| c != Control::Move && tc.visible_for_state(c, in_menu) && (is_goy_system || tc.placement(c).use_goy_style));
-    let has_goy_custom = is_goy_system
+    let has_goy_move =
+        controls_shown && (is_goy_system || tc.placement(Control::Move).use_goy_style);
+    let has_goy_builtin = controls_shown
+        && Control::ALL.into_iter().any(|c| {
+            c != Control::Move
+                && tc.visible_for_state(c, in_menu)
+                && (is_goy_system || tc.placement(c).use_goy_style)
+        });
+    let has_goy_custom = (controls_shown && is_goy_system)
         || (0..tc.settings.custom_buttons.len()).any(|i| {
-            tc.custom_visible_for_state(i, in_menu) && tc.custom_placement(i).use_goy_style
+            tc.custom_visible_for_state(i, in_menu)
+                && (is_goy_system || tc.custom_placement(i).use_goy_style)
         });
     if !has_goy_move && !has_goy_builtin && !has_goy_custom {
         return;
@@ -1571,7 +1579,8 @@ pub fn draw_goy_hud(
 
         let is_vmouse_on = custom.key == "mouse.virtual.toggle" && virtual_mouse;
         let held = tc.custom_button_held(i) && !p.toggleable;
-        let toggled = (tc.custom_button_toggled(i) && p.toggleable) || is_vmouse_on;
+        let is_open_drawer = tc.drawer_open_for_button(i);
+        let toggled = (tc.custom_button_toggled(i) && p.toggleable) || is_open_drawer || is_vmouse_on;
 
 
 
@@ -2833,7 +2842,7 @@ impl TouchUi {
             dx + 52.0,
             dy + 7.0,
             text_c,
-            "Horizon Control Hub",
+            "Galaxy Control Hub",
         );
         ui.text(
             Face::Regular,
@@ -2848,7 +2857,7 @@ impl TouchUi {
         let mode_badge_txt = if settings.control_style == ControlStyle::Mcpe {
             "MCPE Controls"
         } else {
-            "GoyControl HUD"
+            "Galaxy Touch HUD"
         };
         let badge_w = 104.0;
         let badge_r = [dx + dw - 188.0, dy + 11.0, badge_w, 26.0];
@@ -3210,7 +3219,7 @@ impl TouchUi {
                 let is_mcpe = settings.control_style == ControlStyle::Mcpe;
                 for (i, (title, sub, sel)) in [
                     ("MCPE (Default)", "Vanilla touch controls", is_mcpe),
-                    ("GoyControl", "Custom layout & keybinds", !is_mcpe),
+                    ("Galaxy Touch", "Custom layout & keybinds", !is_mcpe),
                 ]
                 .into_iter()
                 .enumerate()
@@ -3416,7 +3425,7 @@ impl TouchUi {
                     &mut ui,
                     body_y + 18.0 + step * 2.0,
                     "Virtual Mouse Pointer",
-                    "Authoritative toggle for MCPE and GoyControl menus",
+                    "Authoritative toggle for MCPE and Galaxy Touch menus",
                     Some(settings.virtual_mouse_enabled),
                     None,
                 );
@@ -4158,6 +4167,8 @@ fn duplicate_selected_editor_button(ed: &mut crate::touch::Editor, tc: &mut crat
         if let Some(src) = tc.settings.custom_buttons.get(idx).cloned() {
             push_undo_snapshot(ed, &tc.settings);
             let mut copy = src;
+            // Duplicated buttons are independent normal buttons, not part of the drawer.
+            copy.drawer = None;
             for m in 0..3 {
                 copy.layouts[m].center[0] = (copy.layouts[m].center[0] + 0.04).clamp(0.0, 0.90);
                 copy.layouts[m].center[1] = (copy.layouts[m].center[1] + 0.04).clamp(0.0, 0.90);
@@ -5142,7 +5153,7 @@ pub fn draw_hud_editor(
                 )
             } else {
                 (
-                    format!("GoyControl Button — {lbl}"),
+                    format!("Galaxy Touch Button — {lbl}"),
                     "Customize visual style, icon badge, geometry, stroke & events",
                 )
             }
@@ -5357,7 +5368,7 @@ pub fn draw_hud_editor(
                     let st_lbl = if tc.settings.control_style == ControlStyle::GoyControl
                         || p_move.use_goy_style
                     {
-                        "● Style: Custom GoyControl Stick  v"
+                        "● Style: Custom Galaxy Touch Stick  v"
                     } else {
                         "● Style: Default MCPE Stick  v"
                     };
@@ -5833,7 +5844,7 @@ pub fn draw_hud_editor(
                         st_cyan,
                     );
                     let st_lbl = if is_goy {
-                        "● Style: Static (GoyControl)  v"
+                        "● Style: Static (Galaxy Touch)  v"
                     } else {
                         "● Style: Default (MCPE)  v"
                     };
@@ -7184,13 +7195,47 @@ pub fn touch_hud_editor(
                                 center = snapped;
                             }
                             if let Some(idx) = ed.selected_custom {
+                                // Non-Free drawer children derive geometry from their main
+                                // button; drag updates the child's offset instead of center.
+                                let aligned_parent =
+                                    tc.settings.custom_buttons.get(idx).and_then(|btn| {
+                                        let link = btn.drawer.as_ref()?;
+                                        (link.role == crate::touch::layout::DrawerRole::Child
+                                            && link.orientation
+                                                != crate::touch::layout::DrawerOrientation::Free)
+                                            .then(|| {
+                                                tc.settings.custom_buttons.iter().find_map(|pb| {
+                                                    (pb.is_drawer_main()
+                                                        && pb.drawer.as_ref().is_some_and(|main| {
+                                                            main.group == link.group
+                                                        }))
+                                                    .then(|| pb.layouts[mode_idx])
+                                                })
+                                            })
+                                            .flatten()
+                                    });
+                                let effective_rect = tc.custom_placement(idx).rect(aspect);
                                 if let Some(btn) = tc.settings.custom_buttons.get_mut(idx) {
-                                    let pl = &mut btn.layouts[mode_idx];
-                                    let [_, _, rw, rh] = pl.rect(aspect);
-                                    pl.center = [
-                                        center[0].clamp(rw * 0.5, (1.0 - rw * 0.5).max(rw * 0.5)),
-                                        center[1].clamp(rh * 0.5, (1.0 - rh * 0.5).max(rh * 0.5)),
-                                    ];
+                                    if let Some(parent_raw) = aligned_parent {
+                                        let [_, _, rw, rh] = effective_rect;
+                                        let clamped = [
+                                            center[0].clamp(rw * 0.5, (1.0 - rw * 0.5).max(rw * 0.5)),
+                                            center[1].clamp(rh * 0.5, (1.0 - rh * 0.5).max(rh * 0.5)),
+                                        ];
+                                        if let Some(link) = btn.drawer.as_mut() {
+                                            link.offset = [
+                                                clamped[0] - parent_raw.center[0],
+                                                clamped[1] - parent_raw.center[1],
+                                            ];
+                                        }
+                                    } else {
+                                        let pl = &mut btn.layouts[mode_idx];
+                                        let [_, _, rw, rh] = pl.rect(aspect);
+                                        pl.center = [
+                                            center[0].clamp(rw * 0.5, (1.0 - rw * 0.5).max(rw * 0.5)),
+                                            center[1].clamp(rh * 0.5, (1.0 - rh * 0.5).max(rh * 0.5)),
+                                        ];
+                                    }
                                 }
                             } else if let Some(c) = ed.selected {
                                 let slot = tc.settings.slot(c);
@@ -7623,7 +7668,7 @@ pub fn touch_hud_editor(
                     );
                 } else if let Some(idx) = ed.selected_custom {
                     if idx < tc.settings.custom_buttons.len() {
-                        tc.settings.custom_buttons.remove(idx);
+                        tc.remove_custom_button(idx);
                     }
                     ed.selected_custom = None;
                     ed.selected = tc.visible(Control::Move).then_some(Control::Move);
@@ -8269,7 +8314,7 @@ pub fn touch_hud_editor(
                                 _ => {
                                     if let Some(idx) = ed.selected_custom {
                                         if idx < tc.settings.custom_buttons.len() {
-                                            tc.settings.custom_buttons.remove(idx);
+                                            tc.remove_custom_button(idx);
                                         }
                                         ed.selected_custom = None;
                                         ed.selected = Some(Control::Move);

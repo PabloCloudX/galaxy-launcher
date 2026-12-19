@@ -32,7 +32,7 @@ fn world_access(id: &str) -> io::Result<()> {
 }
 
 fn invalid() -> io::Error {
-    io::Error::new(ErrorKind::InvalidInput, "Invalid Horizon document")
+    io::Error::new(ErrorKind::InvalidInput, "Invalid Galaxy document")
 }
 fn component(name: &str) -> io::Result<()> {
     if name.is_empty()
@@ -143,7 +143,7 @@ fn resolve(home: &Path, id: &str) -> io::Result<Document> {
 fn row(home: &Path, id: &str) -> io::Result<Value> {
     if id == ROOT {
         return Ok(
-            json!({"document_id": ROOT, "_display_name": "Horizon Android",
+            json!({"document_id": ROOT, "_display_name": "Galaxy Launcher",
             "mime_type": DIRECTORY, "flags": 8}),
         );
     }
@@ -282,7 +282,7 @@ pub fn call(home: &Path, op: &str, id: &str, arg: &str) -> io::Result<Value> {
     }
     match op {
         "roots" => Ok(json!([{"root_id": ROOT, "document_id": ROOT,
-            "title": "Horizon Android", "flags": 19, "mime_types": "*/*"}])),
+            "title": "Galaxy Launcher", "flags": 19, "mime_types": "*/*"}])),
         "document" => Ok(json!([row(home, id)?])),
         "children" => Ok(json!(children(home, id)?)),
         "child" => Ok(json!(is_child(home, id, arg))),
@@ -669,7 +669,7 @@ pub fn validate_entry_name(name: &str) -> Result<(), String> {
         return Err("Name cannot contain slashes or special path characters.".into());
     }
     if is_protected_system_name(trimmed) {
-        return Err("This name is reserved by the Horizon launcher.".into());
+        return Err("This name is reserved by Galaxy Launcher.".into());
     }
     Ok(())
 }
@@ -677,7 +677,7 @@ pub fn validate_entry_name(name: &str) -> Result<(), String> {
 fn verify_no_symlinks(home: &Path, target: &Path) -> Result<(), String> {
     let rel = target
         .strip_prefix(home)
-        .map_err(|_| "Path escapes the Horizon home directory.".to_owned())?;
+        .map_err(|_| "Path escapes the Galaxy Launcher home directory.".to_owned())?;
     let mut cur = home.to_path_buf();
     for part in rel.components() {
         use std::path::Component;
@@ -694,7 +694,7 @@ fn verify_no_symlinks(home: &Path, target: &Path) -> Result<(), String> {
         }
         match fs::symlink_metadata(&cur) {
             Ok(meta) if meta.file_type().is_symlink() => {
-                return Err("Symbolic links are not permitted in Horizon directories.".into());
+                return Err("Symbolic links are not permitted in Galaxy Launcher directories.".into());
             }
             Ok(_) => {}
             Err(e) if e.kind() == ErrorKind::NotFound => {}
@@ -852,9 +852,9 @@ pub fn classify_entry_kind(path: &Path, is_dir: bool) -> String {
         .map(|s| s.to_ascii_lowercase())
         .as_deref()
     {
-        Some("hmod") => "Horizon Mod (.hmod)".into(),
+        Some("hmod") => "Galaxy Mod (.hmod)".into(),
         Some("jar") => "Java Mod (.jar)".into(),
-        Some("hshader") => "Horizon Shader (.hshader)".into(),
+        Some("hshader") => "Galaxy Shader (.hshader)".into(),
         Some("zip") => "Archive / Pack (.zip)".into(),
         Some("png") => "PNG Image (.png)".into(),
         Some("json") => "JSON Config (.json)".into(),

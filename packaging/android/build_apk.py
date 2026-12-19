@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build Horizon's arm64-v8a Android APK (Horizon on Android): horizon-android as a
+"""Build Galaxy Launcher's arm64-v8a Android APK: horizon-android as a
 NativeActivity library.
 
 The APK holds the game library, the launcher icon, Horizon Visuals and what prepares the game
@@ -11,8 +11,8 @@ horizon-prepare makes from the player's own copy are made on the phone, or copie
     python3 packaging/android/build_apk.py --no-build      # package the library built last
     python3 packaging/android/build_apk.py --install       # and adb install it
     python3 packaging/android/build_apk.py --zip           # and a zip of it to send
-    python3 packaging/android/build_apk.py --dev           # Horizon Dev, beside the release
-    python3 packaging/android/build_apk.py --preview       # Horizon Preview, the organisation's CI build
+    python3 packaging/android/build_apk.py --dev           # Galaxy Dev, beside the release
+    python3 packaging/android/build_apk.py --preview       # Galaxy Preview, the organisation's CI build
 
 Needs the Android SDK (ANDROID_HOME, else the default folder) with the build-tools, platform and
 NDK pinned below, the aarch64-linux-android Rust target, cargo-ndk and a JDK (javac, keytool,
@@ -30,12 +30,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
 
-APPLICATION_ID = "dev.horizon.android"
-LABEL = "Horizon"
+APPLICATION_ID = "com.galaxy.launcher"
+LABEL = "Galaxy Launcher"
 # --dev and --preview: an app of its own, installed beside the release (which a build signed with
-# another key cannot install over), with its own folder (HorizonActivity.sharedFolder: HorizonDev,
-# HorizonPreview) and its own sign-in and game files. Preview is what horizon-rust/horizon-android's
-# CI builds, signed with that repository's test key: the release key stays out of it.
+# another key cannot install over), with its own folder (GalaxyActivity.sharedFolder: GalaxyDev,
+# GalaxyPreview) and its own sign-in and game files. Preview is the CI build, signed with a
+# test key: the release key stays out of it.
 DEV_SUFFIX = ".dev"
 VARIANTS = {"dev": (DEV_SUFFIX, " Dev"), "preview": (".preview", " Preview")}
 VERSION_NAME = "0.2.3"
@@ -154,7 +154,7 @@ def assets(out):
 
 
 def compile_java(build_tools, android_jar, out):
-    """HorizonActivity and LauncherActivity (java/) as classes.dex."""
+    """GalaxyActivity, GalaxyDocumentsProvider and NativeMods (java/) as classes.dex."""
     classes, dex = out / "classes", out / "dex"
     for folder in (classes, dex):
         shutil.rmtree(folder, ignore_errors=True)
@@ -183,7 +183,7 @@ def link_resources(aapt2, android_jar, out, assets, variant):
         target = res / folder
         target.mkdir(parents=True)
         shutil.copyfile(
-            ROOT / "packaging" / "icons" / "hicolor" / size / "apps" / "horizon.png",
+            ROOT / "packaging" / "icons" / "hicolor" / size / "apps" / "galaxy.png",
             target / "ic_launcher.png",
         )
     # The window themes (res/: the starting window's icon and background).
@@ -227,7 +227,7 @@ def sign(build_tools, aligned, apk, out):
             run(
                 "keytool", "-genkeypair", "-keystore", keystore, "-storepass", "android",
                 "-keypass", "android", "-alias", alias, "-keyalg", "RSA", "-keysize", "2048",
-                "-validity", "10000", "-dname", "CN=Horizon Android debug",
+                "-validity", "10000", "-dname", "CN=Galaxy Launcher debug",
             )
     apksigner = tool(build_tools, "apksigner")
     run(
@@ -259,11 +259,11 @@ def main():
     )
     parser.add_argument(
         "--dev", action="store_true",
-        help=f"Horizon Dev ({APPLICATION_ID}{DEV_SUFFIX}), installed beside the release",
+        help=f"Galaxy Dev ({APPLICATION_ID}{DEV_SUFFIX}), installed beside the release",
     )
     parser.add_argument(
         "--preview", action="store_true",
-        help=f"Horizon Preview ({APPLICATION_ID}{VARIANTS['preview'][0]}), the organisation's CI build",
+        help=f"Galaxy Preview ({APPLICATION_ID}{VARIANTS['preview'][0]}), the organisation's CI build",
     )
     args = parser.parse_args()
 
@@ -300,7 +300,7 @@ def main():
     add_code(out / "base.apk", libraries, dex, out / "unsigned.apk")
     aligned = out / "aligned.apk"
     run(tool(build_tools, "zipalign"), "-P", "16", "-f", "4", out / "unsigned.apk", aligned)
-    apk = out / f"horizon{'-' + variant if variant else ''}-{VERSION_NAME}-{ABI}.apk"
+    apk = out / f"galaxy-launcher{'-' + variant if variant else ''}-{VERSION_NAME}-{ABI}.apk"
     sign(build_tools, aligned, apk, out)
     print(apk)
     if args.zip:

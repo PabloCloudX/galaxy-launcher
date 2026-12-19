@@ -170,8 +170,7 @@ def package_resources(version, private):
             if path.is_file():
                 archive.write(path, path.relative_to(resources).as_posix())
     temporary.replace(bundle)
-    with bundle.open('rb') as stream:
-        digest = hashlib.file_digest(stream, 'sha256').hexdigest()
+    digest = lab.digest(bundle, 'sha256')
     config = {'version': version, 'url': f'http://127.0.0.1:8123/{bundle.name}', 'sha256': digest, 'size': bundle.stat().st_size}
     (serve / 'bootstrap.json').write_text(json.dumps(config, indent=2))
     print(f'Private resource bundle: {bundle}\nStart: python -m http.server 8123 --bind 127.0.0.1 --directory "{serve}"', flush=True)

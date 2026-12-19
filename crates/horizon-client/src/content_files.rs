@@ -66,7 +66,7 @@ pub fn validate(
     }
     let file = std::fs::File::open(path)?;
     if kind == Kind::Mods && file.metadata()?.len() > 32 << 20 {
-        return Err("Horizon mod exceeds 32 MiB".into());
+        return Err("Galaxy mod exceeds 32 MiB".into());
     }
     if file.metadata()?.len() > MAX_INPUT {
         return Err("Import exceeds 256 MiB".into());
@@ -200,7 +200,7 @@ pub fn read_mod_archive_id(path: &Path, original_name: &str) -> crate::Result<(S
 
     if lower.ends_with(".hpack") || has_hpack_toml {
         let pack = horizon_mods::modpack::Modpack::read(path)
-            .map_err(|e| format!("Invalid Horizon modpack (.hpack): {e}"))?;
+            .map_err(|e| format!("Invalid Galaxy modpack (.hpack): {e}"))?;
         return Ok((pack.manifest.id, "hpack"));
     }
 
@@ -209,7 +209,7 @@ pub fn read_mod_archive_id(path: &Path, original_name: &str) -> crate::Result<(S
     }
     if has_native_json && has_hmod_toml {
         let pkg = horizon_mods::Package::read(path)
-            .map_err(|e| format!("Invalid Horizon mod: {e}"))?;
+            .map_err(|e| format!("Invalid Galaxy mod: {e}"))?;
         return Ok((pkg.manifest.id, "hmod"));
     }
 
@@ -237,7 +237,7 @@ pub fn read_mod_archive_id(path: &Path, original_name: &str) -> crate::Result<(S
     }
 
     // Standard .hmod (sandboxed WASM or content-only package)
-    let pkg = horizon_mods::Package::read(path).map_err(|e| format!("Invalid Horizon mod: {e}"))?;
+    let pkg = horizon_mods::Package::read(path).map_err(|e| format!("Invalid Galaxy mod: {e}"))?;
     Ok((pkg.manifest.id, "hmod"))
 }
 pub fn copy_bounded(

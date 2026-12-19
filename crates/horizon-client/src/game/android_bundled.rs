@@ -380,7 +380,7 @@ pub(super) fn parse_dynamic_hnmod(path: &std::path::Path) -> Option<DynamicHnmod
         title = format!("{title} {version}");
     }
     if description.is_empty() {
-        description = format!("Horizon Native Mod ({mod_id})");
+        description = format!("Galaxy Native Mod ({mod_id})");
     }
 
     let inferred = horizon_client::jar_transpiler::infer_features_from_id_and_signals(
@@ -1696,10 +1696,10 @@ pub(super) fn native_command(game: &mut Game<'_>, command: &str, ran: &mut bool)
                 .map(|m| m.title.clone())
                 .collect();
             if active.is_empty() {
-                chat_out = Some("§d[Horizon Mods]§r No custom .hmod bundles active.".into());
+                chat_out = Some("§d[Galaxy Mods]§r No custom .hmod bundles active.".into());
             } else {
                 chat_out = Some(format!(
-                    "§d[Horizon Native Mods]§r {} active: §a{}",
+                    "§d[Galaxy Native Mods]§r {} active: §a{}",
                     active.len(),
                     active.join("§7, §a")
                 ));

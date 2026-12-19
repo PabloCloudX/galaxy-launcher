@@ -1,4 +1,4 @@
-package dev.horizon.android;
+package com.galaxy.launcher;
 
 import android.database.Cursor;
 import android.database.MatrixCursor;
@@ -13,7 +13,7 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 /** Android SAF adapter only. The allowlist, paths and file operations live in Rust. */
-public final class HorizonDocumentsProvider extends DocumentsProvider {
+public final class GalaxyDocumentsProvider extends DocumentsProvider {
     private static final String[] ROOT_COLUMNS = {
         "root_id", "document_id", "title", "flags", "mime_types", "icon"
     };
@@ -50,7 +50,7 @@ public final class HorizonDocumentsProvider extends DocumentsProvider {
             return cursor;
         } catch (JSONException error) {
             cursor.close();
-            throw new FileNotFoundException("Invalid Horizon document response");
+            throw new FileNotFoundException("Invalid Galaxy Launcher document response");
         }
     }
     private String changed(String operation, String id, String arg) throws FileNotFoundException {

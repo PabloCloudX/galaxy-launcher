@@ -313,7 +313,7 @@ def run_side(label, command, binary, build, services, discovery):
         # 4. No account: refused by the client before anything is sent to the services.
         got = login('no-account', None)
         check('no account: client message', got['error'] or '', 'disconnected: This server is in online mode. '
-              'Sign in with your Microsoft account in the Horizon launcher to join it.')
+              'Sign in with your Microsoft account in the Galaxy Launcher to join it.')
         check('no account: no service calls', services.take_log(), [])
         check('no player joined after the first', 'joined the game' in '\n'.join(server.lines[mark:]), False)
 

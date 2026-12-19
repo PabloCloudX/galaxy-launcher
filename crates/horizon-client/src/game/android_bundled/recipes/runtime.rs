@@ -18,7 +18,7 @@
 pub const ID: &str = "recipes";
 pub const NAME: &str = "Recipes";
 pub const VERSION: &str = "2.0.0";
-pub const DESCRIPTION: &str = "Every item beside your inventory, with a search box. R over an item shows its recipes, U its uses, and + fills the crafting grid with a recipe you know. Horizon's own.";
+pub const DESCRIPTION: &str = "Every item beside your inventory, with a search box. R over an item shows its recipes, U its uses, and + fills the crafting grid with a recipe you know. Galaxy's own.";
 /// Its keys: name, label, default (the WebAssembly mod's).
 pub const KEYS: [[&str; 3]; 2] = [
     ["recipe", "Show recipes", "key.keyboard.r"],

@@ -13,7 +13,7 @@ use horizon_server_files::user_lists::{BanEntry, NameAndId};
 const UNMUTE_LEVEL: u8 = 3;
 
 /// The reason a temporary ban gives at login.
-const BAN_REASON: &str = "Hate speech in chat (Horizon chat filter)";
+const BAN_REASON: &str = "Hate speech in chat (Galaxy Launcher chat filter)";
 
 impl Game<'_> {
     /// The hub's events from a filtered text: `ChatFiltered` carried out here, the others logged.

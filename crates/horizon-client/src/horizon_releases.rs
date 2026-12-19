@@ -1,15 +1,11 @@
-//! Where Horizon's releases come out, and what of a release is Horizon's: for the update prompt
-//! (game/update_offer.rs) and the native mod builds (game/native_builds.rs), on Android.
+//! Where Galaxy Launcher's releases come out, and what of a release is its own: for the update
+//! prompt (game/update_offer.rs) and the native mod builds (game/native_builds.rs), on Android.
 //!
-//! Horizon and Horizon Android are one project now, in the organisation's repository
-//! (horizon-rust/horizon-android); Horizon's own (horizon-rust/horizon) is where its releases came out
-//! before, and still do until the merged one. Both are asked, the organisation's first, so an
-//! install follows the releases wherever they come out. The organisation's repository also holds
-//! Horizon Android's releases (its APKs are named after it) and preview builds of Horizon
-//! (`horizon-preview-...`): only an APK named `horizon-<version>-...` is an update.
+//! The repository also holds release preview builds (`horizon-preview-...`): only an APK named
+//! `horizon-<version>-...` is an update to the existing update channel/asset naming.
 
-/// The repositories, as GitHub's API names them, the organisation's first.
-pub const REPOSITORIES: [&str; 2] = ["horizon-rust/horizon-android", "horizon-rust/horizon"];
+/// The repositories, as GitHub's API names them.
+pub const REPOSITORIES: [&str; 1] = ["galaxy-launcher/galaxy-launcher"];
 
 /// A repository's latest release, as GitHub's API serves it.
 pub fn latest_url(repository: &str) -> String {
